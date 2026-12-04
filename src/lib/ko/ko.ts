@@ -39,7 +39,7 @@ export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: stri
 }
 
 /** Tidligere utfall på kandidaten, nyeste først, så selgeren vet hva som har skjedd før. */
-async function historikk(kandidatId: string) {
+export async function historikk(kandidatId: string) {
   const rader = ok(
     await db()
       .from("utfall")
@@ -193,9 +193,10 @@ export async function startSamtale(o: Oppringing, statusUrl: string): Promise<Re
   return tlf.svarRingOpp({ til: kandidat.telefon, fra, opptak, statusUrl });
 }
 
-function samtaleUt(s: Samtale) {
+export function samtaleUt(s: Samtale) {
   return {
     id: s.id,
+    retning: s.retning,
     status: s.status,
     fra: s.fra,
     til: s.til,
@@ -394,6 +395,7 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
         siste_utfall: utfall,
         ring_tilbake_tid: utfall === "ring_tilbake" ? ringTilbakeTid : null,
         // Svarte ikke: neste forsøk spres til et annet tidspunkt, se nesteForsokTid.
+        ringte_tilbake: null,
         neste_tidligst: utfall === "ikke_svar" && status === "ko" ? nesteForsokTid(new Date(), kandidat.antall_forsok, kunde).toISOString() : null,
         laast_av: null,
         laast_tid: null,

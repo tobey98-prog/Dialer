@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IkkeInnlogget } from "@/lib/klient/api";
 import { startRingetone } from "@/lib/klient/ringetone";
-import type { Kandidat, Kilde, Ko, Linje, Meg, Tall, UtfallId } from "./kilde";
+import type { Innringing, Kandidat, Kilde, Ko, Linje, Meg, Tall, UtfallId } from "./kilde";
 import Motevelger from "./motevelger";
 
 // pause: ingen kandidat. henter: venter på neste. ringer: det ringer hos kandidaten.
@@ -146,6 +146,12 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     return () => observator.disconnect();
   });
 
+  const [innringing, setInnringing] = useState<Innringing | null>(null);
+  const faseNaa = useRef<Fase>("pause");
+  useEffect(() => {
+    faseNaa.current = fase;
+  }, [fase]);
+
   const linje = useRef<Linje | null>(null);
   const skjema = useRef<HTMLFormElement>(null);
 
@@ -259,6 +265,48 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     }, 1000);
     return () => clearInterval(id);
   }, [kilde, kandidat, fase, slutt, oppdater, listeId]);
+
+  // En kunde ringer tilbake. Er selgeren opptatt, avvises samtalen her, og
+  // serveren setter den over til reservenummeret eller legger kunden først i køen.
+  useEffect(() => {
+    if (!kilde.lyttInnkommende) return;
+    kilde
+      .lyttInnkommende((ny) => {
+        if (faseNaa.current !== "pause" && faseNaa.current !== "nedtelling") {
+          ny.avvis();
+          return;
+        }
+        ny.naarBorte(() => setInnringing((n) => (n === ny ? null : n)));
+        setFase("pause"); // stopper nedtellingen til neste samtale
+        setInnringing(ny);
+      })
+      .catch(() => {});
+  }, [kilde]);
+
+  async function svarInnringing() {
+    const inn = innringing;
+    if (!inn) return;
+    setFeil(null);
+    setMelding(null);
+    try {
+      const { linje: ny, kandidat: kjent } = await inn.svar();
+      setInnringing(null);
+      nullstill();
+      linje.current = ny;
+      setKandidat(kjent);
+      setFase("samtale");
+      ny.naarLukket(() => {
+        if (linje.current !== ny) return;
+        linje.current = null;
+        if (kjent) setFase((f) => (f === "samtale" ? "etter" : f));
+        else tilPause("Samtalen er over.");
+        oppdater(listeId).catch(() => {});
+      });
+    } catch (e) {
+      setInnringing(null);
+      haandter(e);
+    }
+  }
 
   // Summetone mens det ringer, så det ikke er stille i headsettet.
   useEffect(() => {
@@ -494,7 +542,28 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
               {status.tekst}
             </p>
 
-            {fase === "pause" && (
+            {innringing && fase === "pause" && (
+              <div className="flex flex-col items-center gap-4 py-6 text-center">
+                <p className="text-sm font-medium uppercase tracking-wide text-emerald-400">Innkommende samtale</p>
+                <p className="text-2xl font-semibold tabular-nums">{innringing.fra ? visNummer(innringing.fra) : "Ukjent nummer"}</p>
+                <div className="flex gap-2">
+                  <button className="rounded-full bg-emerald-500 px-6 py-3 font-semibold text-[#0d1b16] hover:bg-emerald-400" onClick={svarInnringing}>
+                    Svar
+                  </button>
+                  <button
+                    className="rounded-full bg-white/10 px-6 py-3 font-medium hover:bg-white/20"
+                    onClick={() => {
+                      innringing.avvis();
+                      setInnringing(null);
+                    }}
+                  >
+                    Avvis
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {fase === "pause" && !innringing && (
               <div className="flex flex-col items-center gap-4 py-6 text-center">
                 <button
                   onClick={ringNeste}

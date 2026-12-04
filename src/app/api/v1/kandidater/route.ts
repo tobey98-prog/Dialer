@@ -102,9 +102,10 @@ export const POST = rute(async (request) => {
   let lagtTilbake = 0;
   if (inn.erstatt === true) {
     const iListen = ok(
-      await db().from("kandidater").select("id, ekstern_id, status").eq("ringeliste_id", ringeliste.id).in("status", ["ko", "ring_tilbake", "ferdig"]),
-    ) as { id: string; ekstern_id: string; status: string }[];
-    const ut = iListen.filter((k) => k.status !== "ferdig" && !rader.has(k.ekstern_id)).map((k) => k.id);
+      await db().from("kandidater").select("id, ekstern_id, status, ringte_tilbake").eq("ringeliste_id", ringeliste.id).in("status", ["ko", "ring_tilbake", "ferdig"]),
+    ) as { id: string; ekstern_id: string; status: string; ringte_tilbake: string | null }[];
+    // Den som har ringt oss tilbake uten å få svar, blir stående til en selger har ringt opp.
+    const ut = iListen.filter((k) => k.status !== "ferdig" && !k.ringte_tilbake && !rader.has(k.ekstern_id)).map((k) => k.id);
     const inn2 = iListen.filter((k) => k.status === "ferdig" && rader.has(k.ekstern_id)).map((k) => k.id);
     for (let i = 0; i < ut.length; i += 200) {
       ok(await db().from("kandidater").update({ status: "ferdig", ring_tilbake_tid: null, oppdatert: naa }).in("id", ut.slice(i, i + 200)));

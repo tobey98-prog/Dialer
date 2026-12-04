@@ -22,6 +22,7 @@ async function oppsett(kunde: Kunde) {
       hvileMinutter: kunde.hvile_minutter,
       spreForsok: kunde.spre_forsok,
       tiderUrl: kunde.tider_url,
+      viderekobling: kunde.viderekobling,
       webhookUrl: kunde.webhook_url,
       harWebhookHemmelighet: Boolean(kunde.webhook_hemmelighet),
     },
@@ -69,6 +70,12 @@ export const PATCH = rute(async (request) => {
     endring.hvile_minutter = n;
   }
   if (typeof inn.spreForsok === "boolean") endring.spre_forsok = inn.spreForsok;
+  if ("viderekobling" in inn) {
+    const raa = tekst(inn.viderekobling);
+    const nummer = raa ? normaliserTelefon(raa) : null;
+    if (raa && !nummer) throw new ApiFeil(400, "ugyldig_telefon", "Nummeret er ikke gyldig.");
+    endring.viderekobling = nummer;
+  }
   if ("tiderUrl" in inn) {
     const url = tekst(inn.tiderUrl);
     if (url && !/^https:\/\//.test(url)) throw new ApiFeil(400, "ugyldig_url", "Adressen må starte med https://.");

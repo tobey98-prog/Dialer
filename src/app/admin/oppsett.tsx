@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, IkkeInnlogget } from "@/lib/klient/api";
 
 interface Data {
-  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean; maksForsok: number; hvileMinutter: number; spreForsok: boolean; tiderUrl: string | null };
+  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean; maksForsok: number; hvileMinutter: number; spreForsok: boolean; tiderUrl: string | null; viderekobling: string | null };
   numre: { id: string; nummer: string; etikett: string | null; standard: boolean; aktiv: boolean }[];
   ringelister: { id: string; navn: string; nummer_id: string | null }[];
   brukere: { id: string; navn: string; epost: string; rolle: string; aktiv: boolean }[];
@@ -215,6 +215,29 @@ export default function Oppsett() {
             </span>
           </label>
           <button className={`${knapp} self-start`}>Lagre</button>
+        </form>
+      </section>
+
+      <section className={boks}>
+        <h2 className="text-lg font-semibold">Innkommende samtaler</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Når en kunde ringer tilbake, ringer det i nettleseren til selgeren som ringte dem sist, og kundekortet åpnes. Svarer ikke selgeren,
+          settes samtalen over til reservenummeret. Svarer ingen, får kunden beskjed om at dere ringer tilbake, og legges først i køen.
+        </p>
+        <button
+          className={`${knapp} self-start`}
+          onClick={() =>
+            kjor(async () => {
+              const svar = await api<{ koblet: number; numre: number }>("/api/app/admin/innkommende", { method: "POST" });
+              setMelding(`${svar.koblet} av ${svar.numre} numre er koblet til dialeren.`);
+            })
+          }
+        >
+          Koble numrene til dialeren
+        </button>
+        <form className="flex gap-2" onSubmit={skjema((v) => endre({ viderekobling: v.nummer }).then(() => setMelding("Reservenummeret er lagret.")))}>
+          <input className={felt} name="nummer" type="tel" defaultValue={data.kunde.viderekobling ?? ""} placeholder="Reservenummer, for eksempel 400 00 000" aria-label="Reservenummer" />
+          <button className={knapp}>Lagre</button>
         </form>
       </section>
 

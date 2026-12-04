@@ -91,6 +91,46 @@ describe("twilio", () => {
     const innhold = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
     expect(innhold.grants.identity).toBe(BRUKER.replaceAll("-", "_"));
     expect(innhold.grants.voice.outgoing.application_sid).toBe("AP" + "0".repeat(32));
-    expect(innhold.grants.voice.incoming).toBeUndefined();
+    // Selgeren kan ta imot samtaler når en kunde ringer tilbake.
+    expect(innhold.grants.voice.incoming).toEqual({ allow: true });
+  });
+});
+
+describe("twilio innkommende", () => {
+  const url = "https://dialer.test/api/telefoni/twilio/innkommende";
+  const felter = { CallSid: "CA999", From: "+4748269581", To: "+4755608327" };
+
+  it("leser en innkommende samtale med gyldig signatur", async () => {
+    expect(await twilioLeverandor.tolkInnkommende(melding(url, felter), url)).toMatchObject({
+      leverandorSamtaleId: "CA999",
+      fra: "+4748269581",
+      til: "+4755608327",
+      besvart: undefined,
+    });
+  });
+
+  it("avviser feil signatur", async () => {
+    expect(await twilioLeverandor.tolkInnkommende(melding(url, felter, false), url)).toBeNull();
+  });
+
+  it("leser om selgeren svarte", async () => {
+    const etter = `${url}/etter?steg=1`;
+    const svarte = await twilioLeverandor.tolkInnkommende(melding(etter, { ...felter, DialCallStatus: "completed", DialCallDuration: "42" }), etter);
+    expect(svarte).toMatchObject({ besvart: true, varighetSekunder: 42 });
+    const ingen = await twilioLeverandor.tolkInnkommende(melding(etter, { ...felter, DialCallStatus: "no-answer" }), etter);
+    expect(ingen).toMatchObject({ besvart: false });
+  });
+
+  it("ringer i nettleseren til selgeren, med samtalen som parameter", async () => {
+    const xml = await twilioLeverandor.svarTilSelger({ brukerId: BRUKER, samtaleId: "s1", etterUrl: `${url}/etter?steg=1` }).text();
+    expect(xml).toContain(`<Identity>${BRUKER.replaceAll("-", "_")}</Identity>`);
+    expect(xml).toContain('<Parameter name="samtaleId" value="s1"/>');
+    expect(xml).toContain("innkommende/etter?steg=1");
+  });
+
+  it("setter over til reservenummeret med vårt nummer som avsender", async () => {
+    const xml = await twilioLeverandor.svarViderekoble({ til: "+4740000000", fra: "+4755608327", etterUrl: `${url}/etter?steg=2` }).text();
+    expect(xml).toContain('callerId="+4755608327"');
+    expect(xml).toContain("<Number>+4740000000</Number>");
   });
 });

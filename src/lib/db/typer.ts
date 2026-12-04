@@ -21,6 +21,7 @@ export interface Kunde {
   innebygd_fra: string[];
   spre_forsok: boolean;
   tider_url: string | null;
+  viderekobling: string | null;
 }
 
 export interface Bruker {
@@ -72,6 +73,7 @@ export interface Kandidat {
   antall_forsok: number;
   siste_forsok: string | null;
   neste_tidligst: string | null;
+  ringte_tilbake: string | null;
   siste_utfall: Utfall | null;
   data: Record<string, unknown>;
 }

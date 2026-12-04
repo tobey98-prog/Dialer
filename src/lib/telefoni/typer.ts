@@ -40,6 +40,18 @@ export interface SamtaleHendelse {
   tidspunkt: string;
 }
 
+/** En samtale inn til et av numrene våre, eller et svar på hvordan forsøket på å sette den over gikk. */
+export interface Innkommende {
+  leverandorSamtaleId: string;
+  /** Nummeret til den som ringer, i E.164-format. */
+  fra: string;
+  /** Nummeret vårt som ble ringt. */
+  til: string;
+  /** Satt i meldingen etter et forsøk: svarte noen, og hvor lenge varte samtalen. */
+  besvart?: boolean;
+  varighetSekunder?: number;
+}
+
 export interface TelefoniLeverandor {
   navn: string;
   /** Lager et kortlevd token som nettleseren bruker for å koble seg til som telefon. */
@@ -52,6 +64,16 @@ export interface TelefoniLeverandor {
   svarAvvis(melding: string): Response;
   /** Legger på en pågående samtale. */
   avsluttSamtale(leverandorSamtaleId: string): Promise<void>;
+  /** Sjekker signaturen og leser en innkommende samtale. Null hvis ugyldig. */
+  tolkInnkommende(request: Request, url: string): Promise<Innkommende | null>;
+  /** Ringer i nettleseren til selgeren. etterUrl får beskjed om hvordan det gikk. */
+  svarTilSelger(input: { brukerId: string; samtaleId: string; etterUrl: string }): Response;
+  /** Setter samtalen over til et vanlig telefonnummer. */
+  svarViderekoble(input: { til: string; fra: string; etterUrl: string }): Response;
+  /** Avslutter uten å si noe. */
+  svarTom(): Response;
+  /** Peker numrene våre hos leverandøren til adressen for innkommende samtaler. Gir antall numre som ble koblet. */
+  kobleNumre(numre: string[], url: string): Promise<number>;
   /** Sjekker signaturen på en statusmelding og oversetter den til en felles hendelse. */
   tolkStatus(request: Request, url: string): Promise<SamtaleHendelse | null>;
 }

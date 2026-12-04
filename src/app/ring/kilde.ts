@@ -66,6 +66,16 @@ export interface Linje {
   naarLukket(lytter: () => void): void;
 }
 
+/** En kunde som ringer tilbake mens selgeren har ringesiden åpen. */
+export interface Innringing {
+  fra: string;
+  /** Tar samtalen. Gir linjen og kundekortet, hvis innringeren er kjent. */
+  svar(): Promise<{ linje: Linje; kandidat: Kandidat | null }>;
+  avvis(): void;
+  /** Kalles hvis innringeren legger på før selgeren har svart. */
+  naarBorte(lytter: () => void): void;
+}
+
 export interface LagreUtfall {
   kandidatId: string;
   utfall: UtfallId;
@@ -90,8 +100,35 @@ export interface Kilde {
   /** Ledige møtetider en dag (ÅÅÅÅ-MM-DD). */
   motetider(dato: string, kandidatId: string): Promise<Motetider>;
   slipp(): Promise<void>;
+  /** Gjør nettleseren klar til å ta imot samtaler, og sier fra når noen ringer. */
+  lyttInnkommende?(lytter: (innringing: Innringing) => void): Promise<void>;
   loggUt(): Promise<void>;
   avslutt(): void;
+}
+
+interface Samtalelinje {
+  disconnect(): void;
+  mute(av: boolean): void;
+  sendDigits(siffer: string): void;
+  on(hendelse: string, lytter: () => void): unknown;
+}
+
+function tilLinje(samtale: Samtalelinje): Linje {
+  return {
+    leggPaa: () => samtale.disconnect(),
+    demp: (av) => samtale.mute(av),
+    tast: (siffer) => samtale.sendDigits(siffer),
+    naarLukket(lytter) {
+      let meldt = false;
+      const en = () => {
+        if (!meldt) lytter();
+        meldt = true;
+      };
+      samtale.on("disconnect", en);
+      samtale.on("cancel", en);
+      samtale.on("error", en);
+    },
+  };
 }
 
 let enhet: Device | null = null;
@@ -134,21 +171,29 @@ export const ekteKilde: Kilde = {
         setTimeout(() => avvis(new Error("Fikk ikke kontakt med telefonitjenesten. Sjekk nettforbindelsen og prøv igjen.")), 15000),
       ),
     ]);
-    return {
-      leggPaa: () => samtale.disconnect(),
-      demp: (av) => samtale.mute(av),
-      tast: (siffer) => samtale.sendDigits(siffer),
-      naarLukket(lytter) {
-        let meldt = false;
-        const en = () => {
-          if (!meldt) lytter();
-          meldt = true;
-        };
-        samtale.on("disconnect", en);
-        samtale.on("cancel", en);
-        samtale.on("error", en);
-      },
-    };
+    return tilLinje(samtale);
+  },
+  async lyttInnkommende(lytter) {
+    const telefon = await kobleTil();
+    telefon.on("incoming", (samtale) => {
+      const samtaleId = samtale.customParameters.get("samtaleId") ?? null;
+      lytter({
+        fra: samtale.parameters.From ?? "",
+        async svar() {
+          samtale.accept();
+          const svar = samtaleId
+            ? await api<{ kandidat: Kandidat | null }>("/api/app/innkommende", { body: { samtaleId } })
+            : { kandidat: null };
+          return { linje: tilLinje(samtale), kandidat: svar.kandidat };
+        },
+        avvis: () => samtale.reject(),
+        naarBorte(l) {
+          samtale.on("cancel", l);
+          samtale.on("disconnect", l);
+        },
+      });
+    });
+    await telefon.register();
   },
   async status(kandidatId) {
     const { samtale } = await api<{ samtale: { status: string } | null }>(`/api/app/samtale?kandidatId=${kandidatId}`);

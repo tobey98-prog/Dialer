@@ -5,6 +5,7 @@ import type { Kilde } from "./kilde";
 
 const dagNavn = new Intl.DateTimeFormat("nb-NO", { weekday: "short", day: "numeric", month: "short" });
 const klokke = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit" });
+const valgtDag = new Intl.DateTimeFormat("nb-NO", { weekday: "long", day: "numeric", month: "long" });
 const valgtTekst = new Intl.DateTimeFormat("nb-NO", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 const p = (n: number) => String(n).padStart(2, "0");
@@ -90,10 +91,27 @@ export default function Motevelger({
             </button>
           ))}
         </div>
+        <label className="mt-1.5 flex items-center gap-2 text-sm text-slate-600">
+          Lenger fram
+          <input
+            type="date"
+            min={dager[0]?.dato}
+            value={dager.some((d) => d.dato === dato) ? "" : dato}
+            onChange={(e) => {
+              if (!e.target.value) return;
+              valgtSelv.current = true;
+              setDato(e.target.value);
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm"
+            aria-label="Velg en dato lenger fram"
+          />
+        </label>
       </div>
 
       <div>
-        <p className="mb-1.5 text-sm font-medium">Ledige tider</p>
+        <p className="mb-1.5 text-sm font-medium">
+          Ledige tider{!dager.some((d) => d.dato === dato) && dato ? ` ${valgtDag.format(new Date(`${dato}T12:00:00`))}` : ""}
+        </p>
         {laster ? (
           <p className="py-3 text-sm text-slate-500">Henter tider</p>
         ) : svar.tider.length ? (
@@ -113,7 +131,7 @@ export default function Motevelger({
             ))}
           </div>
         ) : (
-          <p className="py-3 text-sm text-slate-500">Ingen ledige tider denne dagen. Velg en annen dag.</p>
+          <p className="py-3 text-sm text-slate-500">Ingen ledige tider denne dagen. Velg en annen dag, eller bruk Annet tidspunkt.</p>
         )}
         {!laster && svar.kilde === "standard" && svar.tider.length > 0 && (
           <p className="mt-1.5 text-xs text-slate-500">Kalenderen er ikke koblet til, så alle tider i arbeidstiden vises.</p>

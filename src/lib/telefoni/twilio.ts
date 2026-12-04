@@ -1,7 +1,7 @@
 import "server-only";
 import twilio from "twilio";
 import { krev } from "@/lib/env";
-import type { Oppringing, RingOpp, SamtaleHendelse, SamtaleStatus, TelefoniLeverandor } from "./typer";
+import type { Innkommende, Oppringing, RingOpp, SamtaleHendelse, SamtaleStatus, TelefoniLeverandor } from "./typer";
 
 // Twilio tillater bare bokstaver, tall og understrek i identiteten.
 const tilIdentitet = (brukerId: string) => brukerId.replaceAll("-", "_");
@@ -42,7 +42,7 @@ export const twilioLeverandor: TelefoniLeverandor = {
       ttl: 3600,
     });
     token.addGrant(
-      new AccessToken.VoiceGrant({ outgoingApplicationSid: krev("TWILIO_TWIML_APP_SID"), incomingAllow: false }),
+      new AccessToken.VoiceGrant({ outgoingApplicationSid: krev("TWILIO_TWIML_APP_SID"), incomingAllow: true }),
     );
     return token.toJwt();
   },
@@ -83,6 +83,50 @@ export const twilioLeverandor: TelefoniLeverandor = {
     svar.say({ language: "nb-NO" }, melding);
     svar.hangup();
     return twiml(svar);
+  },
+
+  async tolkInnkommende(request, url): Promise<Innkommende | null> {
+    const felter = await lesSignert(request, url);
+    if (!felter?.CallSid || !felter.From || !felter.To) return null;
+    return {
+      leverandorSamtaleId: felter.CallSid,
+      fra: felter.From,
+      til: felter.To,
+      besvart: felter.DialCallStatus ? felter.DialCallStatus === "completed" : undefined,
+      varighetSekunder: felter.DialCallDuration ? Number(felter.DialCallDuration) : undefined,
+    };
+  },
+
+  svarTilSelger({ brukerId, samtaleId, etterUrl }) {
+    const svar = new twilio.twiml.VoiceResponse();
+    const klient = svar.dial({ timeout: 20, action: etterUrl, method: "POST", answerOnBridge: true }).client();
+    klient.identity(tilIdentitet(brukerId));
+    klient.parameter({ name: "samtaleId", value: samtaleId });
+    return twiml(svar);
+  },
+
+  svarViderekoble({ til, fra, etterUrl }) {
+    const svar = new twilio.twiml.VoiceResponse();
+    svar.dial({ timeout: 25, action: etterUrl, method: "POST", callerId: fra, answerOnBridge: true }).number(til);
+    return twiml(svar);
+  },
+
+  svarTom() {
+    const svar = new twilio.twiml.VoiceResponse();
+    svar.hangup();
+    return twiml(svar);
+  },
+
+  async kobleNumre(numre, url) {
+    const klient = twilio(krev("TWILIO_API_KEY_SID"), krev("TWILIO_API_KEY_SECRET"), { accountSid: krev("TWILIO_ACCOUNT_SID") });
+    let antall = 0;
+    for (const nummer of numre) {
+      const [treff] = await klient.incomingPhoneNumbers.list({ phoneNumber: nummer, limit: 1 });
+      if (!treff) continue;
+      await klient.incomingPhoneNumbers(treff.sid).update({ voiceUrl: url, voiceMethod: "POST" });
+      antall++;
+    }
+    return antall;
   },
 
   async avsluttSamtale(leverandorSamtaleId) {

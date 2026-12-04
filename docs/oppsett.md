@@ -34,3 +34,12 @@ Hvis dialeren ligger bak et eget domene, sett også `DIALER_BASE_URL` til den of
 2. Lag en API-nøkkel og legg den inn som hemmelighet i CRM-en.
 3. Legg inn webhook-adressen til CRM-en og lag en webhook-hemmelighet.
 4. CRM-en sender kandidater med `POST /api/v1/kandidater` og tar imot utfall på webhooken. Se `docs/api.md`.
+
+## 4. Innkommende samtaler
+
+1. Logg inn som administrator, gå til Oppsett og trykk Koble numrene til dialeren. Da peker numrene hos Twilio til `/api/telefoni/twilio/innkommende`.
+2. Legg inn et reservenummer hvis samtaler skal settes over når selgeren ikke svarer.
+
+Når en kunde ringer tilbake, ringer det i nettleseren til selgeren som ringte dem sist. Selgeren må ha ringesiden åpen. Svarer ikke selgeren innen 20 sekunder, settes samtalen over til reservenummeret. Svarer ingen, får kunden beskjed om at dere ringer tilbake, og kandidaten legges først i køen.
+
+Bytter dialeren adresse, må numrene kobles på nytt.
