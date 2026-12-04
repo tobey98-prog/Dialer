@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { PRODUKTNAVN } from "@/lib/produkt";
 
 export const metadata: Metadata = {
-  title: "404AI Dialer",
+  title: PRODUKTNAVN,
   description: "Power dialer fra 404AI",
 };
 

@@ -18,6 +18,7 @@ export interface Kunde {
   hvile_minutter: number;
   webhook_url: string | null;
   webhook_hemmelighet: string | null;
+  innebygd_fra: string[];
 }
 
 export interface Bruker {

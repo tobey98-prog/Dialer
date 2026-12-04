@@ -24,7 +24,7 @@ export const GET = rute(async (request) => {
   const ringetid = sjekkRingetid(kunde);
   return Response.json({
     bruker: { id: bruker.id, navn: bruker.navn, epost: bruker.epost, rolle: bruker.rolle },
-    kunde: { id: kunde.id, navn: kunde.navn },
+    kunde: { id: kunde.id, navn: kunde.navn, innebygdFra: kunde.innebygd_fra ?? [] },
     ringetid: { tillatt: ringetid.tillatt, grunn: ringetid.tillatt ? null : ringetid.grunn },
     ringelister,
   });

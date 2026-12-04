@@ -66,12 +66,15 @@ export async function koOversikt(kunde: Kunde, ringelisteId: string) {
   return ok(await db().rpc("ko_oversikt", { p_kunde: kunde.id, p_ringeliste: ringelisteId }));
 }
 
-/** Slipper kandidaten selgeren har låst, uten utfall. Den går tilbake i køen. */
-export async function slipp(bruker: Bruker) {
+/**
+ * Slipper kandidaten selgeren har låst, uten utfall. Den går tilbake i køen.
+ * Fra det innebygde panelet settes den til ferdig, for der eier CRM-en køen.
+ */
+export async function slipp(bruker: Bruker, status: "ko" | "ferdig" = "ko") {
   ok(
     await db()
       .from("kandidater")
-      .update({ status: "ko", laast_av: null, laast_tid: null, oppdatert: new Date().toISOString() })
+      .update({ status, laast_av: null, laast_tid: null, oppdatert: new Date().toISOString() })
       .eq("laast_av", bruker.id)
       .eq("status", "laast"),
   );
@@ -88,6 +91,41 @@ async function kanRinges(kandidat: Kandidat): Promise<string | null> {
     await db().from("sperreliste").select("telefon").eq("kunde_id", kandidat.kunde_id).eq("telefon", kandidat.telefon).maybeSingle(),
   );
   return sperret ? "Nummeret står på sperrelisten." : null;
+}
+
+const LAAS_MINUTTER = 30;
+
+/**
+ * Innebygd bruk: CRM-en bestemmer hvem som ringes. Låser en bestemt kandidat
+ * til selgeren, etter de samme reglene som gjelder i køen.
+ */
+export async function taKandidat(bruker: Bruker, kunde: Kunde, eksternId: string) {
+  const ringetid = sjekkRingetid(kunde);
+  if (!ringetid.tillatt) throw new ApiFeil(409, "utenfor_ringetid", ringetid.grunn);
+
+  const kandidat = ok(
+    await db().from("kandidater").select("*").eq("kunde_id", kunde.id).eq("ekstern_id", eksternId).maybeSingle(),
+  ) as Kandidat | null;
+  if (!kandidat) throw new ApiFeil(404, "ukjent_kandidat", "Kandidaten er ikke sendt til dialeren.");
+  if (kandidat.status === "sperret") throw new ApiFeil(409, "sperret", "Kandidaten er tatt ut av ringing.");
+  const hinder = await kanRinges(kandidat);
+  if (hinder) throw new ApiFeil(409, "sperret", hinder);
+
+  const ferskLaas = !!kandidat.laast_tid && Date.parse(kandidat.laast_tid) > Date.now() - LAAS_MINUTTER * 60_000;
+  if (kandidat.status === "laast" && kandidat.laast_av !== bruker.id && ferskLaas) {
+    throw new ApiFeil(409, "opptatt", "En kollega ringer denne akkurat nå.");
+  }
+
+  // Henger det igjen en låst kandidat fra før, går den tilbake i køen.
+  await slipp(bruker);
+  const naa = new Date().toISOString();
+  ok(
+    await db()
+      .from("kandidater")
+      .update({ status: "laast", laast_av: bruker.id, laast_tid: naa, oppdatert: naa })
+      .eq("id", kandidat.id),
+  );
+  return kandidatUt(kandidat);
 }
 
 async function avsendernummer(kunde: Kunde, liste: Ringeliste | null): Promise<string | null> {
@@ -205,9 +243,13 @@ export async function oppdaterSamtale(leverandor: string, h: SamtaleHendelse): P
       const kandidat = oppdatert.kandidat_id
         ? (ok(await db().from("kandidater").select("id, ekstern_id").eq("id", oppdatert.kandidat_id).maybeSingle()) as Pick<Kandidat, "id" | "ekstern_id"> | null)
         : null;
+      const bruker = oppdatert.bruker_id
+        ? (ok(await db().from("brukere").select("id, navn, epost").eq("id", oppdatert.bruker_id).maybeSingle()) as Pick<Bruker, "id" | "navn" | "epost"> | null)
+        : null;
       await sendWebhook(kunde, "samtale.avsluttet", {
         kandidat: kandidat && { id: kandidat.id, eksternId: kandidat.ekstern_id },
         brukerId: oppdatert.bruker_id,
+        bruker,
         samtale: samtaleUt(oppdatert),
       });
     });

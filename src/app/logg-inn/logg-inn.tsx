@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/klient/supabase";
+import { PRODUKTNAVN } from "@/lib/produkt";
 
 type Modus = "logg-inn" | "glemt" | "nytt-passord";
 
@@ -68,7 +69,7 @@ export default function LoggInn() {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-sm flex-col justify-center gap-6 px-6 py-16">
       <div>
-        <p className="text-sm font-medium uppercase tracking-widest text-neutral-500">404AI Dialer</p>
+        <p className="text-sm font-medium uppercase tracking-widest text-neutral-500">{PRODUKTNAVN}</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">{tittel}</h1>
       </div>
       <form onSubmit={send} className="flex flex-col gap-4">

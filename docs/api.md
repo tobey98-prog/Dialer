@@ -70,6 +70,16 @@ Gir status i køen, antall forsøk, alle samtaler (start, svar, slutt, varighet,
 
 Kandidaten blir ikke ringt mer. Samtalelogg og utfall blir liggende.
 
+## Økt for innebygd telefonpanel
+
+`POST /api/v1/okter` med `{ "epost": "selger@firma.no", "navn": "Anna Selger" }`
+
+Gir en adresse til telefonpanelet med engangskode, så selgeren slipper egen innlogging. Se `innebygging.md`.
+
+```json
+{ "url": "https://.../innebygd#kode=...", "bruker": { "id": "...", "navn": "Anna Selger", "epost": "selger@firma.no" } }
+```
+
 ## Sperreliste
 
 `POST /api/v1/sperreliste` med `{ "telefon": "+4722334455", "grunn": "Ba om å ikke bli ringt" }`
@@ -126,6 +136,7 @@ Sendes når samtalen er over, med endelig status og varighet. Sendes en gang til
   "data": {
     "kandidat": { "id": "...", "eksternId": "lead-881" },
     "brukerId": "...",
+    "bruker": { "id": "...", "navn": "Anna Selger", "epost": "anna@404ai.no" },
     "samtale": { "id": "...", "status": "avsluttet", "fra": "+47...", "til": "+4722334455", "startet": "...", "besvart": "...", "avsluttet": "...", "varighetSekunder": 184, "opptakUrl": null }
   }
 }
