@@ -168,7 +168,14 @@ export default function Panel() {
     const lytt = (h: MessageEvent) => {
       const d = h.data as { kilde?: string; type?: string; eksternId?: unknown } | null;
       if (h.source !== window.parent || d?.kilde !== "dialer-vert") return;
-      if (!erTillatt(h.origin, tillatte.current)) return;
+      if (!erTillatt(h.origin, tillatte.current)) {
+        // Si fra, så vertssiden ikke blir stående og vente på en samtale som aldri kommer.
+        window.parent.postMessage(
+          { kilde: "dialer", type: "feil", eksternId: d.eksternId ?? null, melding: "Denne adressen har ikke lov til å styre telefonen. Legg den til i oppsettet i dialeren." },
+          h.origin,
+        );
+        return;
+      }
       vert.current = h.origin;
       if (d.type === "ring" && typeof d.eksternId === "string" && d.eksternId) void ring(d.eksternId);
       else if (d.type === "leggPaa") linje.current?.leggPaa();
