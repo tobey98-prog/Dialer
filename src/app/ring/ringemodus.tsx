@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IkkeInnlogget } from "@/lib/klient/api";
@@ -115,6 +115,27 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const [lagrer, setLagrer] = useState(false);
   const [melding, setMelding] = useState<string | null>(null);
   const [feil, setFeil] = useState<string | null>(null);
+
+  // Vist inne i et annet system: vertssiden har egen topplinje og egne tall.
+  const innebygd = useSyncExternalStore(
+    () => () => {},
+    () => window.parent !== window,
+    () => false,
+  );
+  const rot = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = rot.current;
+    if (!innebygd || !el) return;
+    // Gjennomsiktig bakgrunn, så panelet står rett på vertssidens flate.
+    document.documentElement.style.colorScheme = "light";
+    document.body.style.background = "transparent";
+    // Høyden meldes til vertssiden, så rammen kan følge innholdet.
+    const meld = () => window.parent.postMessage({ kilde: "dialer", type: "hoyde", hoyde: Math.ceil(el.getBoundingClientRect().height) }, "*");
+    const observator = new ResizeObserver(meld);
+    observator.observe(el);
+    meld();
+    return () => observator.disconnect();
+  });
 
   const linje = useRef<Linje | null>(null);
   const skjema = useRef<HTMLFormElement>(null);
@@ -353,14 +374,16 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#f2f4f3] text-slate-900">
+    <div ref={rot} className={`flex flex-col text-slate-900 ${innebygd ? "" : "min-h-screen bg-[#f2f4f3]"}`}>
       {kilde.demo && (
         <p className="bg-amber-300 px-4 py-1.5 text-center text-sm font-medium text-black">
           Demo. Alle navn og numre er oppdiktet, og ingen blir ringt.
         </p>
       )}
 
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-200 bg-white px-4 py-2.5">
+      {(!innebygd || meg.ringelister.length > 1) && (
+      <header className={`flex flex-wrap items-center gap-x-6 gap-y-2 ${innebygd ? "pb-3" : "border-b border-slate-200 bg-white px-4 py-2.5"}`}>
+        {!innebygd && (
         <div className="flex items-center gap-2.5">
           <span className="flex size-8 items-center justify-center rounded-lg bg-[#0d1b16] text-emerald-400">
             <Ikon navn="telefon" className="size-4" />
@@ -370,6 +393,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             <p className="text-xs text-slate-500">{meg.bruker.navn}</p>
           </div>
         </div>
+        )}
 
         <label className="flex items-center gap-2 text-sm">
           <span className="text-slate-500">Liste</span>
@@ -391,6 +415,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
           </select>
         </label>
 
+        {!innebygd && (
         <dl className="flex flex-1 flex-wrap items-center gap-x-6 gap-y-1">
           {nokkeltall.map(([navn, verdi]) => (
             <div key={navn} className="leading-tight">
@@ -399,14 +424,18 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             </div>
           ))}
         </dl>
+        )}
 
+        {!innebygd && (
         <nav className="flex items-center gap-4 text-sm">
           {meg.bruker.rolle === "admin" && <Link className="text-slate-600 underline" href="/admin">Oppsett</Link>}
           <button className="text-slate-600 underline" onClick={loggUt}>
             {kilde.demo ? "Lukk demo" : "Logg ut"}
           </button>
         </nav>
+        )}
       </header>
+      )}
 
       {feil && (
         <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
@@ -414,7 +443,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
         </p>
       )}
 
-      <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[260px_minmax(0,1fr)_390px] lg:items-start">
+      <main className={`grid flex-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)_390px] lg:items-start ${innebygd ? "" : "p-4"}`}>
         {/* Telefon og utfall. Først på mobil, til høyre på stor skjerm. */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-4 lg:order-3">
           <section aria-label="Telefon" className="rounded-2xl bg-[#0d1b16] p-5 text-white shadow-lg">
