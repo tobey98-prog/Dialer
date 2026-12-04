@@ -83,6 +83,7 @@ export interface Kilde {
 }
 
 let enhet: Device | null = null;
+let sisteEnhetsfeil: Error | null = null;
 
 async function kobleTil(): Promise<Device> {
   if (enhet) return enhet;
@@ -90,6 +91,10 @@ async function kobleTil(): Promise<Device> {
   const { Device } = await import("@twilio/voice-sdk");
   const ny = new Device(await hentToken(), { closeProtection: true });
   ny.on("tokenWillExpire", () => hentToken().then((t) => ny.updateToken(t)).catch(() => {}));
+  // Twilio melder feil på enheten, ikke på selve oppringingen. Ta vare på den siste.
+  ny.on("error", (feil: Error) => {
+    sisteEnhetsfeil = feil;
+  });
   enhet = ny;
   return ny;
 }
@@ -107,8 +112,12 @@ export const ekteKilde: Kilde = {
   async ring(kandidatId) {
     const telefon = await kobleTil();
     // Gi opp hvis telefonitjenesten ikke svarer, så selgeren ikke blir stående fast.
+    sisteEnhetsfeil = null;
     const samtale = await Promise.race([
-      telefon.connect({ params: { kandidatId } }),
+      // Avviser Twilio tilkoblingen, kommer avvisningen uten innhold. Bruk feilen enheten meldte.
+      telefon.connect({ params: { kandidatId } }).catch((feil: unknown) => {
+        throw feil ?? sisteEnhetsfeil ?? new Error("Twilio avviste tilkoblingen. Sjekk Twilio-nøklene i oppsettet.");
+      }),
       new Promise<never>((_, avvis) =>
         setTimeout(() => avvis(new Error("Fikk ikke kontakt med telefonitjenesten. Sjekk nettforbindelsen og prøv igjen.")), 15000),
       ),

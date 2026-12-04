@@ -2,7 +2,8 @@ import "server-only";
 
 /** Henter en påkrevd miljøvariabel. Verdiene legges inn i Vercel, aldri i repoet. */
 export function krev(navn: string): string {
-  const verdi = process.env[navn];
+  // Verdier som limes inn får lett med seg mellomrom, linjeskift eller anførselstegn.
+  const verdi = process.env[navn]?.trim().replace(/^["']|["']$/g, "").trim();
   if (!verdi) throw new ManglerOppsett(navn);
   return verdi;
 }
