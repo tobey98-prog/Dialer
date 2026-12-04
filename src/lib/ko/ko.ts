@@ -1,5 +1,5 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { db } from "@/lib/db/klient";
 import { UTFALL, type Bruker, type Kandidat, type Kunde, type Nummer, type Ringeliste, type Samtale, type Utfall } from "@/lib/db/typer";
@@ -257,6 +257,12 @@ export async function oppdaterSamtale(leverandor: string, h: SamtaleHendelse): P
   }
 }
 
+/** En id på UUID-form som alltid blir den samme for samme innhold. */
+function stabilId(innhold: string): string {
+  const h = createHash("sha256").update(innhold).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 function tidspunkt(v: unknown, felt: string): string | null {
   if (v == null || v === "") return null;
   const d = new Date(String(v));
@@ -325,7 +331,11 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
   if (utfall === "ring_tilbake") status = "ring_tilbake";
   else if (utfall === "ikke_svar" && kandidat.antall_forsok < kunde.maks_forsok) status = "ko";
 
-  const id = randomUUID();
+  // Samme møte sendt på nytt skal gi samme id, så CRM-en ikke lager det to ganger.
+  const id =
+    utfall === "mote_booket"
+      ? stabilId(`${kandidat.id}|${kandidat.laast_tid}|${moteTid}|${felt.epost}`)
+      : randomUUID();
   const notat = tekst(inn.notat);
   const hendelse = {
     id,
