@@ -30,6 +30,7 @@ const SLUTT: Record<string, string> = {
 
 const TASTER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 const NEDTELLING = 3;
+const LISTE_NOKKEL = "dialer-liste";
 
 const klokke = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -168,7 +169,12 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     (async () => {
       try {
         const svar = await kilde.meg();
-        const liste = svar.ringelister[0]?.id ?? "";
+        // Husk listen selgeren jobbet i sist, så et listevalg ikke nullstilles ved ny lasting.
+        let husket: string | null = null;
+        try {
+          husket = localStorage.getItem(LISTE_NOKKEL);
+        } catch {}
+        const liste = svar.ringelister.find((l) => l.id === husket)?.id ?? svar.ringelister[0]?.id ?? "";
         setMeg(svar);
         setListeId(liste);
         await oppdater(liste);
@@ -409,6 +415,9 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             disabled={iGang}
             onChange={(e) => {
               setListeId(e.target.value);
+              try {
+                localStorage.setItem(LISTE_NOKKEL, e.target.value);
+              } catch {}
               oppdater(e.target.value).catch(haandter);
             }}
           >
