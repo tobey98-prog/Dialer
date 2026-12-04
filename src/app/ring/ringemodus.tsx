@@ -122,6 +122,12 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     () => window.parent !== window,
     () => false,
   );
+  // Dagsmålet kan sendes med i adressen fra vertssiden: /ring?maal=40
+  const maal = useSyncExternalStore(
+    () => () => {},
+    () => Number(new URLSearchParams(window.location.search).get("maal")) || 0,
+    () => 0,
+  );
   const rot = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = rot.current;
@@ -443,6 +449,25 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
         </p>
       )}
 
+      {innebygd && (
+        <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {nokkeltall.map(([navn, verdi], i) => (
+            <div key={navn} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
+              <dd className="mt-0.5 text-2xl font-semibold tabular-nums">
+                {verdi}
+                {i === 0 && maal > 0 && <span className="text-base font-medium text-slate-400"> av {maal}</span>}
+              </dd>
+              {i === 0 && maal > 0 && (
+                <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Dagens samtalemål" aria-valuemin={0} aria-valuemax={maal} aria-valuenow={Math.min(tall.samtaler, maal)}>
+                  <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.min(100, (tall.samtaler / maal) * 100)}%` }} />
+                </div>
+              )}
+            </div>
+          ))}
+        </dl>
+      )}
+
       <main className={`grid flex-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)_390px] lg:items-start ${innebygd ? "" : "p-4"}`}>
         {/* Telefon og utfall. Først på mobil, til høyre på stor skjerm. */}
         <div className="flex flex-col gap-4 lg:sticky lg:top-4 lg:order-3">
@@ -702,14 +727,32 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                 )}
               </div>
             </>
+          ) : fase === "pause" && nesteIKo ? (
+            <>
+              <div className="border-b border-slate-200 p-5">
+                <p className="text-sm font-medium text-slate-500">Neste i køen{nesteIKo.firma && nesteIKo.navn ? ` · ${nesteIKo.firma}` : ""}</p>
+                <h1 className="mt-0.5 text-3xl font-semibold tracking-tight">{nesteIKo.navn ?? nesteIKo.firma ?? "Uten navn"}</h1>
+                <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                  <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold tabular-nums">{visNummer(nesteIKo.telefon)}</span>
+                  <span className="rounded-full bg-slate-100 px-3 py-1">
+                    {nesteIKo.ringTilbake ? "Avtalt tilbakeringing" : nesteIKo.antallForsok === 0 ? "Første forsøk" : `Forsøk ${nesteIKo.antallForsok + 1}`}
+                  </span>
+                </div>
+              </div>
+              <p className="p-5 text-sm text-slate-500">
+                Trykk på den grønne knappen for å starte. Dialeren ringer neste kandidat hver gang du lagrer et utfall. Bruk headset.
+              </p>
+            </>
           ) : (
             <div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center">
               <h1 className="text-xl font-semibold">
-                {fase === "pause" ? "Klar når du er" : fase === "nedtelling" ? "Utfallet er lagret" : "Henter neste kandidat"}
+                {fase === "pause" ? (ko && !ko.klare ? "Køen er tom" : "Klar når du er") : fase === "nedtelling" ? "Utfallet er lagret" : "Henter neste kandidat"}
               </h1>
               <p className="max-w-sm text-sm text-slate-500">
                 {fase === "pause"
-                  ? "Trykk på den grønne knappen for å starte. Dialeren ringer neste kandidat hver gang du lagrer et utfall. Bruk headset."
+                  ? ko && !ko.klare
+                    ? "Det er ingen flere å ringe akkurat nå."
+                    : "Trykk på den grønne knappen for å starte. Dialeren ringer neste kandidat hver gang du lagrer et utfall. Bruk headset."
                   : "Kundekortet vises her når neste samtale starter."}
               </p>
             </div>
