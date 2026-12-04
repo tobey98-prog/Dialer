@@ -7,8 +7,9 @@ Sist oppdatert: 4. desember 2026
 ## Status
 
 - Grunnprosjektet er satt opp: Next.js i dette repoet, deployet på Vercel (prosjekt `404ai-dialer`).
-- Finnes så langt: statusside, `/api/health` og grensesnittet for telefonileverandører i `src/lib/telefoni/typer.ts`.
-- Ikke gjort: Supabase-prosjekt, innlogging, Twilio-kobling, ringekø, kobling mot CRM-en.
+- Koden for første del av fase 1 er skrevet: databaseskjema, API for CRM-en med nøkkel, Twilio-modul, ringekø med power dialing, automatisk avslutning, valg av avsendernummer, samtalelogg, utfall via webhook, regler (ringetider, helligdager, sperreliste, Reservasjonsregisteret), opptak som valg, statistikk per selger, innlogging og oppsettside. Se `docs/api.md` og `docs/oppsett.md`.
+- Testet så langt: køen og reglene mot en lokal database, og Twilio-modulen med automatiske tester. Ikke testet med ekte samtaler ennå. Punktene under "Hva som bygges" krysses av når de er prøvd med ekte samtaler.
+- Ikke gjort: Supabase-prosjektet er ikke opprettet, nøklene er ikke lagt inn i Vercel, CRM-en er ikke koblet til, og innkommende samtaler (PPL-numrene) er ikke bygget.
 - Twilio: Regulatory Bundle for Norge (Local, Business) er godkjent. Bestilling av norsk nummer via "Exclusive Number"-skjemaet er sendt, og nummeret er ikke levert ennå.
 - Vercel-prosjektet står på Hobby-planen. Det må over på Pro før dialeren selges til kunder.
 

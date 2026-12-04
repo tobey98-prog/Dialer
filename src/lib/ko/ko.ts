@@ -1,0 +1,292 @@
+import "server-only";
+import { after } from "next/server";
+import { db } from "@/lib/db/klient";
+import { UTFALL, type Bruker, type Kandidat, type Kunde, type Nummer, type Ringeliste, type Samtale, type Utfall } from "@/lib/db/typer";
+import { ApiFeil, ok, tekst } from "@/lib/api/svar";
+import { sjekkRingetid } from "@/lib/regler/ringetid";
+import { telefoni, type Oppringing, type SamtaleHendelse } from "@/lib/telefoni";
+import { sendWebhook } from "@/lib/webhook";
+
+const FERDIGE_STATUSER = ["opptatt", "ikke_svar", "feilet", "avsluttet"];
+
+/** Det selgeren får se om kandidaten. */
+export function kandidatUt(k: Kandidat) {
+  return {
+    id: k.id,
+    eksternId: k.ekstern_id,
+    navn: k.navn,
+    firma: k.firma,
+    telefon: k.telefon,
+    orgnr: k.orgnr,
+    antallForsok: k.antall_forsok,
+    sisteUtfall: k.siste_utfall,
+    data: k.data,
+  };
+}
+
+/** Gir selgeren neste kandidat i køen og låser den til selgeren. */
+export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: string) {
+  const ringetid = sjekkRingetid(kunde);
+  if (!ringetid.tillatt) return { kandidat: null, grunn: ringetid.grunn };
+
+  const rader = ok(
+    await db().rpc("hent_neste_kandidat", { p_kunde: kunde.id, p_bruker: bruker.id, p_ringeliste: ringelisteId }),
+  ) as Kandidat[];
+  if (!rader.length) return { kandidat: null, grunn: "Køen er tom akkurat nå." };
+  return { kandidat: kandidatUt(rader[0]), grunn: null };
+}
+
+/** Slipper kandidaten selgeren har låst, uten utfall. Den går tilbake i køen. */
+export async function slipp(bruker: Bruker) {
+  ok(
+    await db()
+      .from("kandidater")
+      .update({ status: "ko", laast_av: null, laast_tid: null, oppdatert: new Date().toISOString() })
+      .eq("laast_av", bruker.id)
+      .eq("status", "laast"),
+  );
+}
+
+/** Reglene som gjelder den enkelte kandidaten. Samme regler som i hent_neste_kandidat. */
+async function kanRinges(kandidat: Kandidat): Promise<string | null> {
+  if (kandidat.reservert) return "Kandidaten er reservert mot telefonsalg.";
+  const form = (kandidat.organisasjonsform ?? "").toUpperCase();
+  if ((form === "ENK" || form === "PRIVAT") && !kandidat.reservasjon_sjekket) {
+    return "Kandidaten er ikke sjekket mot Reservasjonsregisteret.";
+  }
+  const sperret = ok(
+    await db().from("sperreliste").select("telefon").eq("kunde_id", kandidat.kunde_id).eq("telefon", kandidat.telefon).maybeSingle(),
+  );
+  return sperret ? "Nummeret står på sperrelisten." : null;
+}
+
+async function avsendernummer(kunde: Kunde, liste: Ringeliste | null): Promise<string | null> {
+  const numre = ok(
+    await db().from("numre").select("*").eq("kunde_id", kunde.id).eq("aktiv", true).eq("type", "utgaende"),
+  ) as Nummer[];
+  const valgt = numre.find((n) => n.id === liste?.nummer_id) ?? numre.find((n) => n.standard) ?? null;
+  return valgt?.nummer ?? null;
+}
+
+/**
+ * Nettleser-telefonen ber om en samtale. Her tas alle avgjørelser på serveren:
+ * hvem som ringes, hvilket nummer som vises, og om det er lov å ringe nå.
+ */
+export async function startSamtale(o: Oppringing, statusUrl: string): Promise<Response> {
+  const tlf = telefoni();
+  const bruker = ok(await db().from("brukere").select("*").eq("id", o.brukerId).maybeSingle()) as Bruker | null;
+  if (!bruker?.aktiv) return tlf.svarAvvis("Brukeren har ikke tilgang.");
+  const kunde = ok(await db().from("kunder").select("*").eq("id", bruker.kunde_id).single()) as Kunde;
+
+  const kandidat = ok(
+    await db()
+      .from("kandidater")
+      .select("*")
+      .eq("id", o.kandidatId)
+      .eq("kunde_id", kunde.id)
+      .eq("laast_av", bruker.id)
+      .eq("status", "laast")
+      .maybeSingle(),
+  ) as Kandidat | null;
+  if (!kandidat) return tlf.svarAvvis("Kandidaten er ikke tildelt deg.");
+
+  const ringetid = sjekkRingetid(kunde);
+  if (!ringetid.tillatt) return tlf.svarAvvis(ringetid.grunn);
+  const hinder = await kanRinges(kandidat);
+  if (hinder) return tlf.svarAvvis(hinder);
+
+  const liste = ok(await db().from("ringelister").select("*").eq("id", kandidat.ringeliste_id).maybeSingle()) as Ringeliste | null;
+  const fra = await avsendernummer(kunde, liste);
+  if (!fra) return tlf.svarAvvis("Det er ikke satt opp noe avsendernummer.");
+  const opptak = liste?.opptak ?? kunde.opptak_standard;
+
+  const naa = new Date().toISOString();
+  ok(
+    await db().from("samtaler").insert({
+      kunde_id: kunde.id,
+      kandidat_id: kandidat.id,
+      bruker_id: bruker.id,
+      fra,
+      til: kandidat.telefon,
+      leverandor: tlf.navn,
+      leverandor_samtale_id: o.leverandorSamtaleId,
+      opptak,
+    }),
+  );
+  ok(
+    await db()
+      .from("kandidater")
+      .update({ antall_forsok: kandidat.antall_forsok + 1, siste_forsok: naa, oppdatert: naa })
+      .eq("id", kandidat.id),
+  );
+
+  return tlf.svarRingOpp({ til: kandidat.telefon, fra, opptak, statusUrl });
+}
+
+function samtaleUt(s: Samtale) {
+  return {
+    id: s.id,
+    status: s.status,
+    fra: s.fra,
+    til: s.til,
+    startet: s.startet,
+    besvart: s.besvart,
+    avsluttet: s.avsluttet,
+    varighetSekunder: s.varighet_sekunder,
+    opptakUrl: s.opptak_url,
+  };
+}
+
+/** Oppdaterer samtaleloggen ut fra en statusmelding fra telefonileverandøren. */
+export async function oppdaterSamtale(leverandor: string, h: SamtaleHendelse): Promise<void> {
+  const samtale = ok(
+    await db()
+      .from("samtaler")
+      .select("*")
+      .eq("leverandor", leverandor)
+      .eq("leverandor_samtale_id", h.leverandorSamtaleId)
+      .maybeSingle(),
+  ) as Samtale | null;
+  if (!samtale) return;
+
+  const endring: Partial<Samtale> = {};
+  const varFerdig = FERDIGE_STATUSER.includes(samtale.status);
+  if (h.opptakUrl) {
+    endring.opptak_url = h.opptakUrl;
+  } else if (!varFerdig) {
+    if (h.status === "ringer") {
+      if (samtale.status === "startet") endring.status = "ringer";
+    } else if (h.status === "besvart") {
+      endring.status = "besvart";
+      endring.besvart = samtale.besvart ?? h.tidspunkt;
+    } else {
+      endring.status = h.status;
+      endring.avsluttet = h.tidspunkt;
+      endring.varighet_sekunder = h.varighetSekunder ?? 0;
+    }
+  }
+  if (!Object.keys(endring).length) return;
+
+  const oppdatert = ok(await db().from("samtaler").update(endring).eq("id", samtale.id).select("*").single()) as Samtale;
+  const naaFerdig = FERDIGE_STATUSER.includes(oppdatert.status);
+  if (naaFerdig && (!varFerdig || h.opptakUrl)) {
+    after(async () => {
+      const kunde = ok(await db().from("kunder").select("*").eq("id", oppdatert.kunde_id).single()) as Kunde;
+      const kandidat = oppdatert.kandidat_id
+        ? (ok(await db().from("kandidater").select("id, ekstern_id").eq("id", oppdatert.kandidat_id).maybeSingle()) as Pick<Kandidat, "id" | "ekstern_id"> | null)
+        : null;
+      await sendWebhook(kunde, "samtale.avsluttet", {
+        kandidat: kandidat && { id: kandidat.id, eksternId: kandidat.ekstern_id },
+        brukerId: oppdatert.bruker_id,
+        samtale: samtaleUt(oppdatert),
+      });
+    });
+  }
+}
+
+function tidspunkt(v: unknown, felt: string): string | null {
+  if (v == null || v === "") return null;
+  const d = new Date(String(v));
+  if (Number.isNaN(d.getTime())) throw new ApiFeil(400, "ugyldig_tid", `${felt} er ikke et gyldig tidspunkt.`);
+  return d.toISOString();
+}
+
+/**
+ * Selgeren lagrer utfallet. Samtalen legges på automatisk, kandidaten får ny
+ * status, og utfallet sendes til CRM-en.
+ */
+export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<string, unknown>) {
+  const utfall = inn.utfall as Utfall;
+  if (!UTFALL.includes(utfall)) throw new ApiFeil(400, "ugyldig_utfall", `utfall må være en av: ${UTFALL.join(", ")}.`);
+  const ringTilbakeTid = tidspunkt(inn.ringTilbakeTid, "ringTilbakeTid");
+  const moteTid = tidspunkt(inn.moteTid, "moteTid");
+  if (utfall === "ring_tilbake" && !ringTilbakeTid) {
+    throw new ApiFeil(400, "mangler_tid", "ringTilbakeTid må fylles ut når utfallet er ring tilbake.");
+  }
+
+  const kandidat = ok(
+    await db()
+      .from("kandidater")
+      .select("*")
+      .eq("id", String(inn.kandidatId ?? ""))
+      .eq("kunde_id", kunde.id)
+      .eq("laast_av", bruker.id)
+      .eq("status", "laast")
+      .maybeSingle(),
+  ) as Kandidat | null;
+  if (!kandidat) throw new ApiFeil(409, "ikke_din_kandidat", "Kandidaten er ikke tildelt deg lenger.");
+
+  // Siste samtale selgeren hadde med kandidaten i denne økten.
+  const samtale = ok(
+    await db()
+      .from("samtaler")
+      .select("*")
+      .eq("kandidat_id", kandidat.id)
+      .eq("bruker_id", bruker.id)
+      .gte("startet", kandidat.laast_tid ?? new Date(0).toISOString())
+      .order("startet", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ) as Samtale | null;
+
+  // Automatisk avslutning: legg på hvis samtalen fortsatt er i gang.
+  if (samtale && !FERDIGE_STATUSER.includes(samtale.status)) {
+    try {
+      await telefoni().avsluttSamtale(samtale.leverandor_samtale_id);
+    } catch (e) {
+      console.error("Kunne ikke legge på samtalen", e);
+    }
+  }
+
+  const notat = tekst(inn.notat);
+  const rad = ok(
+    await db()
+      .from("utfall")
+      .insert({
+        kunde_id: kunde.id,
+        kandidat_id: kandidat.id,
+        samtale_id: samtale?.id ?? null,
+        bruker_id: bruker.id,
+        utfall,
+        notat,
+        ring_tilbake_tid: ringTilbakeTid,
+        mote_tid: moteTid,
+      })
+      .select("id, opprettet")
+      .single(),
+  ) as { id: string; opprettet: string };
+
+  let status: Kandidat["status"] = "ferdig";
+  if (utfall === "ring_tilbake") status = "ring_tilbake";
+  else if (utfall === "ikke_svar" && kandidat.antall_forsok < kunde.maks_forsok) status = "ko";
+
+  ok(
+    await db()
+      .from("kandidater")
+      .update({
+        status,
+        siste_utfall: utfall,
+        ring_tilbake_tid: utfall === "ring_tilbake" ? ringTilbakeTid : null,
+        laast_av: null,
+        laast_tid: null,
+        oppdatert: new Date().toISOString(),
+      })
+      .eq("id", kandidat.id),
+  );
+
+  after(() =>
+    sendWebhook(kunde, "utfall.registrert", {
+      id: rad.id,
+      utfall,
+      notat,
+      ringTilbakeTid,
+      moteTid,
+      registrert: rad.opprettet,
+      kandidat: { id: kandidat.id, eksternId: kandidat.ekstern_id, telefon: kandidat.telefon, status, antallForsok: kandidat.antall_forsok },
+      bruker: { id: bruker.id, navn: bruker.navn, epost: bruker.epost },
+      samtale: samtale && samtaleUt(samtale),
+    }),
+  );
+
+  return { id: rad.id, kandidatStatus: status };
+}
