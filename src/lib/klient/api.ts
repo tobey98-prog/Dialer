@@ -15,6 +15,6 @@ export async function api<T = unknown>(sti: string, valg: { method?: string; bod
   });
   const json = await svar.json().catch(() => null);
   if (svar.status === 401) throw new IkkeInnlogget(json?.feil?.melding ?? "Du må logge inn på nytt.");
-  if (!svar.ok) throw new Error(json?.feil?.melding ?? "Noe gikk galt.");
+  if (!svar.ok) throw new Error(json?.feil?.melding ?? `Noe gikk galt (svar ${svar.status} fra ${sti}).`);
   return json as T;
 }

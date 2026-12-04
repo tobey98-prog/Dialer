@@ -85,6 +85,15 @@ function Ikon({ navn, className = "size-6" }: { navn: "telefon" | "leggpaa" | "m
   );
 }
 
+/** Gjør en feil om til en tekst selgeren kan lese opp for den som feilsøker. */
+function beskrivFeil(e: unknown): string {
+  const f = (e ?? {}) as { message?: unknown; code?: unknown; name?: unknown };
+  const melding = typeof f.message === "string" && f.message ? f.message : null;
+  const kode = f.code ?? f.name;
+  if (melding) return kode ? `${melding} (${String(kode)})` : melding;
+  return `Noe gikk galt${kode ? ` (${String(kode)})` : typeof e === "string" ? `: ${e}` : ""}.`;
+}
+
 export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const router = useRouter();
   const [meg, setMeg] = useState<Meg | null>(null);
@@ -112,7 +121,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const haandter = useCallback(
     (e: unknown) => {
       if (e instanceof IkkeInnlogget) router.replace("/logg-inn");
-      else setFeil(e instanceof Error ? e.message : "Noe gikk galt.");
+      else setFeil(beskrivFeil(e));
     },
     [router],
   );
@@ -187,6 +196,8 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
       await kilde.slipp().catch(() => {});
       setKandidat(null);
       setFase("pause");
+      oppdater(listeId).catch(() => {});
+      console.error("Kunne ikke starte samtalen", e);
       if (e instanceof Error && /permission|notallowed|microphone/i.test(e.name + e.message)) {
         setFeil("Nettleseren får ikke bruke mikrofonen. Gi tilgang til mikrofonen og prøv igjen.");
       } else haandter(e);
