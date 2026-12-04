@@ -272,12 +272,14 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     if (!kilde.lyttInnkommende) return;
     kilde
       .lyttInnkommende((ny) => {
-        if (faseNaa.current !== "pause" && faseNaa.current !== "nedtelling") {
+        // Opptatt betyr at selgeren sitter i en samtale. Etterarbeid etter en samtale teller ikke:
+        // ofte er det nettopp den kunden som ringer tilbake.
+        if (faseNaa.current === "henter" || faseNaa.current === "ringer" || faseNaa.current === "samtale") {
           ny.avvis();
           return;
         }
         ny.naarBorte(() => setInnringing((n) => (n === ny ? null : n)));
-        setFase("pause"); // stopper nedtellingen til neste samtale
+        if (faseNaa.current === "nedtelling") setFase("pause"); // stopper nedtellingen til neste samtale
         setInnringing(ny);
       })
       .catch(() => {});
@@ -542,7 +544,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
               {status.tekst}
             </p>
 
-            {innringing && fase === "pause" && (
+            {innringing && (
               <div className="flex flex-col items-center gap-4 py-6 text-center">
                 <p className="text-sm font-medium uppercase tracking-wide text-emerald-400">Innkommende samtale</p>
                 <p className="text-2xl font-semibold tabular-nums">{innringing.fra ? visNummer(innringing.fra) : "Ukjent nummer"}</p>
