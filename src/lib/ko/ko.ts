@@ -33,7 +33,37 @@ export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: stri
     await db().rpc("hent_neste_kandidat", { p_kunde: kunde.id, p_bruker: bruker.id, p_ringeliste: ringelisteId }),
   ) as Kandidat[];
   if (!rader.length) return { kandidat: null, grunn: "Køen er tom akkurat nå." };
-  return { kandidat: kandidatUt(rader[0]), grunn: null };
+  return { kandidat: { ...kandidatUt(rader[0]), historikk: await historikk(rader[0].id) }, grunn: null };
+}
+
+/** Tidligere utfall på kandidaten, nyeste først, så selgeren vet hva som har skjedd før. */
+async function historikk(kandidatId: string) {
+  const rader = ok(
+    await db()
+      .from("utfall")
+      .select("utfall, notat, opprettet, brukere(navn), samtaler(varighet_sekunder)")
+      .eq("kandidat_id", kandidatId)
+      .order("opprettet", { ascending: false })
+      .limit(10),
+  ) as unknown as {
+    utfall: Utfall;
+    notat: string | null;
+    opprettet: string;
+    brukere: { navn: string } | null;
+    samtaler: { varighet_sekunder: number | null } | null;
+  }[];
+  return rader.map((r) => ({
+    utfall: r.utfall,
+    notat: r.notat,
+    tid: r.opprettet,
+    selger: r.brukere?.navn ?? null,
+    varighetSekunder: r.samtaler?.varighet_sekunder ?? null,
+  }));
+}
+
+/** Oversikt over køen: hvor mange som kan ringes nå, og hvem som er de neste. */
+export async function koOversikt(kunde: Kunde, ringelisteId: string) {
+  return ok(await db().rpc("ko_oversikt", { p_kunde: kunde.id, p_ringeliste: ringelisteId }));
 }
 
 /** Slipper kandidaten selgeren har låst, uten utfall. Den går tilbake i køen. */

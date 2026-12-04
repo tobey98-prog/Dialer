@@ -1,0 +1,146 @@
+"use client";
+
+// Ringesiden snakker bare med dette grensesnittet. Den ekte kilden bruker
+// dialerens API og Twilio. Demoen bruker oppdiktede data og ringer ingen.
+
+import type { Device } from "@twilio/voice-sdk";
+import { api } from "@/lib/klient/api";
+import { supabase } from "@/lib/klient/supabase";
+
+export type UtfallId = "snakket_med" | "mote_booket" | "ring_tilbake" | "ikke_svar" | "nei_takk" | "feil_nummer";
+
+export interface Meg {
+  bruker: { id: string; navn: string; rolle: "selger" | "admin" };
+  kunde: { navn: string };
+  ringetid: { tillatt: boolean; grunn: string | null };
+  ringelister: { id: string; navn: string; iKo: number }[];
+}
+
+export interface Hendelse {
+  utfall: UtfallId;
+  notat: string | null;
+  tid: string;
+  selger: string | null;
+  varighetSekunder: number | null;
+}
+
+export interface Kandidat {
+  id: string;
+  navn: string | null;
+  firma: string | null;
+  telefon: string;
+  orgnr: string | null;
+  antallForsok: number;
+  sisteUtfall: UtfallId | null;
+  data: Record<string, unknown>;
+  historikk: Hendelse[];
+}
+
+export interface Ko {
+  klare: number;
+  venter: number;
+  kommende: { id: string; navn: string | null; firma: string | null; telefon: string; antallForsok: number; ringTilbake: boolean }[];
+  tilbakeringinger: { id: string; navn: string | null; firma: string | null; tid: string }[];
+}
+
+export interface Tall {
+  samtaler: number;
+  svar: number;
+  moter: number;
+  ringetidSekunder: number;
+}
+
+/** En åpen telefonlinje fra nettleseren. */
+export interface Linje {
+  leggPaa(): void;
+  demp(av: boolean): void;
+  tast(siffer: string): void;
+  /** Kalles en gang når linjen er lukket, uansett hvem som la på. */
+  naarLukket(lytter: () => void): void;
+}
+
+export interface LagreUtfall {
+  kandidatId: string;
+  utfall: UtfallId;
+  notat: string;
+  ringTilbakeTid: string | null;
+  moteTid: string | null;
+}
+
+export interface Kilde {
+  demo: boolean;
+  meg(): Promise<Meg>;
+  tall(): Promise<Tall>;
+  ko(ringelisteId: string): Promise<Ko>;
+  neste(ringelisteId: string): Promise<{ kandidat: Kandidat | null; grunn: string | null }>;
+  ring(kandidatId: string): Promise<Linje>;
+  /** Status på samtalen med kandidaten: ringer, besvart, ikke_svar, opptatt, feilet eller avsluttet. */
+  status(kandidatId: string): Promise<string | null>;
+  utfall(inn: LagreUtfall): Promise<void>;
+  slipp(): Promise<void>;
+  loggUt(): Promise<void>;
+  avslutt(): void;
+}
+
+let enhet: Device | null = null;
+
+async function kobleTil(): Promise<Device> {
+  if (enhet) return enhet;
+  const hentToken = async () => (await api<{ token: string }>("/api/app/telefon/token", { method: "POST" })).token;
+  const { Device } = await import("@twilio/voice-sdk");
+  const ny = new Device(await hentToken(), { closeProtection: true });
+  ny.on("tokenWillExpire", () => hentToken().then((t) => ny.updateToken(t)).catch(() => {}));
+  enhet = ny;
+  return ny;
+}
+
+export const ekteKilde: Kilde = {
+  demo: false,
+  meg: () => api<Meg>("/api/app/meg"),
+  async tall() {
+    const { rader } = await api<{ rader: Tall[] }>("/api/app/statistikk?mine=1");
+    const sum = (felt: keyof Tall) => rader.reduce((s, r) => s + r[felt], 0);
+    return { samtaler: sum("samtaler"), svar: sum("svar"), moter: sum("moter"), ringetidSekunder: sum("ringetidSekunder") };
+  },
+  ko: (id) => api<Ko>(`/api/app/ko?ringelisteId=${id}`),
+  neste: (id) => api("/api/app/ko/neste", { body: { ringelisteId: id } }),
+  async ring(kandidatId) {
+    const telefon = await kobleTil();
+    // Gi opp hvis telefonitjenesten ikke svarer, så selgeren ikke blir stående fast.
+    const samtale = await Promise.race([
+      telefon.connect({ params: { kandidatId } }),
+      new Promise<never>((_, avvis) =>
+        setTimeout(() => avvis(new Error("Fikk ikke kontakt med telefonitjenesten. Sjekk nettforbindelsen og prøv igjen.")), 15000),
+      ),
+    ]);
+    return {
+      leggPaa: () => samtale.disconnect(),
+      demp: (av) => samtale.mute(av),
+      tast: (siffer) => samtale.sendDigits(siffer),
+      naarLukket(lytter) {
+        let meldt = false;
+        const en = () => {
+          if (!meldt) lytter();
+          meldt = true;
+        };
+        samtale.on("disconnect", en);
+        samtale.on("cancel", en);
+        samtale.on("error", en);
+      },
+    };
+  },
+  async status(kandidatId) {
+    const { samtale } = await api<{ samtale: { status: string } | null }>(`/api/app/samtale?kandidatId=${kandidatId}`);
+    return samtale?.status ?? null;
+  },
+  utfall: async (inn) => void (await api("/api/app/utfall", { body: inn })),
+  slipp: async () => void (await api("/api/app/ko/slipp", { method: "POST" })),
+  async loggUt() {
+    await api("/api/app/ko/slipp", { method: "POST" }).catch(() => {});
+    await supabase().auth.signOut();
+  },
+  avslutt() {
+    enhet?.destroy();
+    enhet = null;
+  },
+};

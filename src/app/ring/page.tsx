@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Ringemodus from "./ringemodus";
+import Ringemodus from "./ekte";
 
 export const metadata: Metadata = { title: "Ring | 404AI Dialer" };
 

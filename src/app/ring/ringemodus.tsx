@@ -3,76 +3,101 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { Call, Device } from "@twilio/voice-sdk";
-import { api, IkkeInnlogget } from "@/lib/klient/api";
-import { supabase } from "@/lib/klient/supabase";
-
-interface Meg {
-  bruker: { id: string; navn: string; rolle: "selger" | "admin" };
-  kunde: { navn: string };
-  ringetid: { tillatt: boolean; grunn: string | null };
-  ringelister: { id: string; navn: string; iKo: number }[];
-}
-interface Kandidat {
-  id: string;
-  navn: string | null;
-  firma: string | null;
-  telefon: string;
-  orgnr: string | null;
-  antallForsok: number;
-  sisteUtfall: string | null;
-  data: Record<string, unknown>;
-}
-interface Tall {
-  samtaler: number;
-  svar: number;
-  moter: number;
-}
+import { IkkeInnlogget } from "@/lib/klient/api";
+import type { Kandidat, Kilde, Ko, Linje, Meg, Tall, UtfallId } from "./kilde";
 
 // pause: ingen kandidat. henter: venter på neste. ringer: det ringer hos kandidaten.
 // samtale: kandidaten har svart. etter: linjen er lukket, utfallet mangler.
-type Fase = "pause" | "henter" | "ringer" | "samtale" | "etter";
+// nedtelling: utfallet er lagret, neste ringes om noen sekunder.
+type Fase = "pause" | "henter" | "ringer" | "samtale" | "etter" | "nedtelling";
 
-const UTFALL = [
-  { id: "snakket_med", navn: "Snakket med" },
-  { id: "mote_booket", navn: "Møte booket" },
-  { id: "ring_tilbake", navn: "Ring tilbake" },
-  { id: "ikke_svar", navn: "Ikke svar" },
-  { id: "nei_takk", navn: "Nei takk" },
-  { id: "feil_nummer", navn: "Feil nummer" },
-] as const;
-type UtfallId = (typeof UTFALL)[number]["id"];
+const UTFALL: { id: UtfallId; navn: string; prikk: string; valgt: string }[] = [
+  { id: "mote_booket", navn: "Møte booket", prikk: "bg-emerald-500", valgt: "border-emerald-600 bg-emerald-600 text-white" },
+  { id: "snakket_med", navn: "Snakket med", prikk: "bg-sky-500", valgt: "border-sky-600 bg-sky-600 text-white" },
+  { id: "ring_tilbake", navn: "Ring tilbake", prikk: "bg-amber-500", valgt: "border-amber-500 bg-amber-500 text-black" },
+  { id: "ikke_svar", navn: "Ikke svar", prikk: "bg-slate-400", valgt: "border-slate-700 bg-slate-700 text-white" },
+  { id: "nei_takk", navn: "Nei takk", prikk: "bg-rose-500", valgt: "border-rose-600 bg-rose-600 text-white" },
+  { id: "feil_nummer", navn: "Feil nummer", prikk: "bg-zinc-800", valgt: "border-zinc-900 bg-zinc-900 text-white" },
+];
+const UTFALL_NAVN = Object.fromEntries(UTFALL.map((u) => [u.id, u])) as Record<UtfallId, (typeof UTFALL)[number]>;
 
 const SLUTT: Record<string, string> = {
   opptatt: "Opptatt",
   ikke_svar: "Ikke svar",
   feilet: "Samtalen feilet",
-  avsluttet: "Samtalen er avsluttet",
+  avsluttet: "Samtalen er over",
 };
 
-const felt = "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:focus:border-neutral-100";
-const hovedknapp = "rounded-lg bg-neutral-900 px-5 py-3 font-medium text-white disabled:opacity-40 dark:bg-white dark:text-neutral-900";
-const biknapp = "rounded-lg border border-neutral-300 px-4 py-2.5 font-medium disabled:opacity-40 dark:border-neutral-700";
+const TASTER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
+const NEDTELLING = 3;
 
-function klokke(sekunder: number) {
-  return `${Math.floor(sekunder / 60)}:${String(sekunder % 60).padStart(2, "0")}`;
-}
+const klokke = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
 function visNummer(telefon: string) {
   const m = telefon.match(/^\+47(\d{3})(\d{2})(\d{3})$/);
   return m ? `${m[1]} ${m[2]} ${m[3]}` : telefon;
 }
 
-export default function Ringemodus() {
+function varighet(sekunder: number) {
+  const t = Math.floor(sekunder / 3600);
+  const m = Math.floor((sekunder % 3600) / 60);
+  return t ? `${t} t ${m} min` : `${m} min`;
+}
+
+const datoTid = new Intl.DateTimeFormat("nb-NO", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Verdi til et datetime-local-felt, i nettleserens tidssone. */
+function tilFelt(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function hurtigtider(): { navn: string; verdi: string }[] {
+  const naa = new Date();
+  const omTimer = (t: number) => new Date(naa.getTime() + t * 3600_000);
+  const dag = (dager: number, time: number) => {
+    const d = new Date(naa);
+    d.setDate(d.getDate() + dager);
+    d.setHours(time, 0, 0, 0);
+    return d;
+  };
+  return [
+    { navn: "Om 1 time", verdi: tilFelt(omTimer(1)) },
+    { navn: "I morgen 09:00", verdi: tilFelt(dag(1, 9)) },
+    { navn: "I morgen 13:00", verdi: tilFelt(dag(1, 13)) },
+    { navn: "Om 1 uke", verdi: tilFelt(dag(7, 9)) },
+  ];
+}
+
+function Ikon({ navn, className = "size-6" }: { navn: "telefon" | "leggpaa" | "mikrofon" | "dempet" | "tastatur" | "pause"; className?: string }) {
+  const stier = {
+    telefon: <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25c1.1.37 2.3.57 3.6.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" fill="currentColor" />,
+    leggpaa: <path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1a1 1 0 0 1-.56.9c-.98.49-1.87 1.12-2.66 1.85a1 1 0 0 1-1.4-.02L.3 13.07a1 1 0 0 1 0-1.41A16.9 16.9 0 0 1 12 7c4.54 0 8.66 1.78 11.7 4.66a1 1 0 0 1 0 1.41l-2.48 2.48a1 1 0 0 1-1.4.02 11.6 11.6 0 0 0-2.66-1.85 1 1 0 0 1-.56-.9v-3.1A15.5 15.5 0 0 0 12 9z" fill="currentColor" />,
+    mikrofon: <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12z" fill="currentColor" />,
+    dempet: <path d="M3.3 2 2 3.3l7 7V12a3 3 0 0 0 4.3 2.7l1.5 1.5A5 5 0 0 1 7 12H5a7 7 0 0 0 6 6.92V22h2v-3.08a6.9 6.9 0 0 0 3.2-1.3l4.5 4.4 1.3-1.3zM15 6a3 3 0 0 0-5.9-.8L15 11.1zm4 6h-2c0 .5-.08 1-.2 1.4l1.5 1.6c.45-.9.7-1.9.7-3z" fill="currentColor" />,
+    tastatur: <path d="M5 3h3v3H5zm5.5 0h3v3h-3zM16 3h3v3h-3zM5 8.5h3v3H5zm5.5 0h3v3h-3zm5.5 0h3v3h-3zM5 14h3v3H5zm5.5 0h3v3h-3zm5.5 0h3v3h-3zm-5.5 5.5h3v2.5h-3z" fill="currentColor" />,
+    pause: <path d="M7 5h3.5v14H7zm6.5 0H17v14h-3.5z" fill="currentColor" />,
+  };
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+      {stier[navn]}
+    </svg>
+  );
+}
+
+export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const router = useRouter();
   const [meg, setMeg] = useState<Meg | null>(null);
-  const [tall, setTall] = useState<Tall>({ samtaler: 0, svar: 0, moter: 0 });
+  const [tall, setTall] = useState<Tall>({ samtaler: 0, svar: 0, moter: 0, ringetidSekunder: 0 });
+  const [ko, setKo] = useState<Ko | null>(null);
   const [listeId, setListeId] = useState("");
   const [fase, setFase] = useState<Fase>("pause");
   const [kandidat, setKandidat] = useState<Kandidat | null>(null);
   const [slutt, setSlutt] = useState<string | null>(null);
   const [sekunder, setSekunder] = useState(0);
+  const [teller, setTeller] = useState(NEDTELLING);
   const [dempet, setDempet] = useState(false);
+  const [visTaster, setVisTaster] = useState(false);
   const [pauseEtter, setPauseEtter] = useState(false);
   const [valgt, setValgt] = useState<UtfallId | null>(null);
   const [notat, setNotat] = useState("");
@@ -81,8 +106,8 @@ export default function Ringemodus() {
   const [melding, setMelding] = useState<string | null>(null);
   const [feil, setFeil] = useState<string | null>(null);
 
-  const telefon = useRef<Device | null>(null);
-  const samtale = useRef<Call | null>(null);
+  const linje = useRef<Linje | null>(null);
+  const skjema = useRef<HTMLFormElement>(null);
 
   const haandter = useCallback(
     (e: unknown) => {
@@ -92,120 +117,100 @@ export default function Ringemodus() {
     [router],
   );
 
-  const hentTall = useCallback(async () => {
-    const { rader } = await api<{ rader: Tall[] }>("/api/app/statistikk?mine=1");
-    setTall({
-      samtaler: rader.reduce((s, r) => s + r.samtaler, 0),
-      svar: rader.reduce((s, r) => s + r.svar, 0),
-      moter: rader.reduce((s, r) => s + r.moter, 0),
-    });
-  }, []);
+  const oppdater = useCallback(
+    async (liste: string) => {
+      const [nyeTall, nyKo] = await Promise.all([kilde.tall(), liste ? kilde.ko(liste) : null]);
+      setTall(nyeTall);
+      setKo(nyKo);
+    },
+    [kilde],
+  );
 
-  const hentMeg = useCallback(async () => {
-    const svar = await api<Meg>("/api/app/meg");
-    setMeg(svar);
-    setListeId((id) => id || svar.ringelister[0]?.id || "");
-  }, []);
-
+  // Første lasting
   useEffect(() => {
     (async () => {
       try {
-        await hentMeg();
-        await hentTall();
+        const svar = await kilde.meg();
+        const liste = svar.ringelister[0]?.id ?? "";
+        setMeg(svar);
+        setListeId(liste);
+        await oppdater(liste);
       } catch (e) {
         haandter(e);
       }
     })();
-    return () => {
-      telefon.current?.destroy();
-      telefon.current = null;
-    };
-  }, [hentMeg, hentTall, haandter]);
+    return () => kilde.avslutt();
+  }, [kilde, oppdater, haandter]);
 
-  /** Kobler nettleseren til som telefon. Gjøres en gang per økt. */
-  async function kobleTil(): Promise<Device> {
-    if (telefon.current) return telefon.current;
-    const hentToken = async () => (await api<{ token: string }>("/api/app/telefon/token", { method: "POST" })).token;
-    const { Device } = await import("@twilio/voice-sdk");
-    const enhet = new Device(await hentToken(), { closeProtection: true });
-    enhet.on("tokenWillExpire", () => hentToken().then((t) => enhet.updateToken(t)).catch(haandter));
-    enhet.on("error", (e: { code?: number }) =>
-      setFeil(`Telefonfeil${e.code ? ` (kode ${e.code})` : ""}. Sjekk nettforbindelsen og mikrofonen.`),
-    );
-    telefon.current = enhet;
-    return enhet;
-  }
-
-  function nullstillSkjema() {
+  function nullstill() {
     setValgt(null);
     setNotat("");
     setTid("");
     setSlutt(null);
     setSekunder(0);
     setDempet(false);
+    setVisTaster(false);
   }
 
-  async function ringNeste() {
+  function tilPause(tekst: string | null = null) {
+    setKandidat(null);
+    nullstill();
+    setMelding(tekst);
+    setFase("pause");
+  }
+
+  const ringNeste = useCallback(async () => {
     setFeil(null);
     setMelding(null);
     setFase("henter");
-    nullstillSkjema();
     setKandidat(null);
     try {
-      const enhet = await kobleTil();
-      const svar = await api<{ kandidat: Kandidat | null; grunn: string | null }>("/api/app/ko/neste", {
-        body: { ringelisteId: listeId },
-      });
+      const svar = await kilde.neste(listeId);
       if (!svar.kandidat) {
         setMelding(svar.grunn);
         setFase("pause");
         return;
       }
       setKandidat(svar.kandidat);
-      // Gi opp hvis telefonitjenesten ikke svarer, så selgeren ikke blir stående fast.
-      const linje = await Promise.race([
-        enhet.connect({ params: { kandidatId: svar.kandidat.id } }),
-        new Promise<never>((_, avvis) =>
-          setTimeout(() => avvis(new Error("Fikk ikke kontakt med telefonitjenesten. Sjekk nettforbindelsen og prøv igjen.")), 15000),
-        ),
-      ]);
-      samtale.current = linje;
-      const lukket = () => {
-        if (samtale.current !== linje) return;
-        samtale.current = null;
+      oppdater(listeId).catch(() => {});
+      const ny = await kilde.ring(svar.kandidat.id);
+      linje.current = ny;
+      ny.naarLukket(() => {
+        if (linje.current !== ny) return;
+        linje.current = null;
         setFase((f) => (f === "ringer" || f === "samtale" ? "etter" : f));
-      };
-      linje.on("disconnect", lukket);
-      linje.on("cancel", lukket);
-      linje.on("error", lukket);
+        oppdater(listeId).catch(() => {});
+      });
       setFase("ringer");
     } catch (e) {
       // Samtalen kom aldri i gang. Slipp kandidaten tilbake i køen.
-      await api("/api/app/ko/slipp", { method: "POST" }).catch(() => {});
+      await kilde.slipp().catch(() => {});
       setKandidat(null);
       setFase("pause");
       if (e instanceof Error && /permission|notallowed|microphone/i.test(e.name + e.message)) {
         setFeil("Nettleseren får ikke bruke mikrofonen. Gi tilgang til mikrofonen og prøv igjen.");
       } else haandter(e);
     }
-  }
+  }, [kilde, listeId, oppdater, haandter]);
 
-  // Følger samtalen mens den pågår: har kandidaten svart, eller er den over?
+  // Følger samtalen: har kandidaten svart, eller er den over?
   useEffect(() => {
     if (!kandidat || (fase !== "ringer" && fase !== "samtale" && fase !== "etter") || slutt) return;
     const id = setInterval(async () => {
       try {
-        const { samtale: s } = await api<{ samtale: { status: string } | null }>(`/api/app/samtale?kandidatId=${kandidat.id}`);
-        if (!s) return;
-        if (s.status === "besvart") setFase((f) => (f === "ringer" ? "samtale" : f));
-        else if (s.status in SLUTT) {
-          setSlutt(SLUTT[s.status]);
-          setValgt((v) => v ?? (s.status === "ikke_svar" || s.status === "opptatt" ? "ikke_svar" : null));
+        const status = await kilde.status(kandidat.id);
+        if (status === "besvart") {
+          if (fase === "ringer") oppdater(listeId).catch(() => {});
+          setFase((f) => (f === "ringer" ? "samtale" : f));
+        }
+        else if (status && status in SLUTT) {
+          setSlutt(SLUTT[status]);
+          setValgt((v) => v ?? (status === "ikke_svar" || status === "opptatt" ? "ikke_svar" : null));
         }
       } catch {}
-    }, 1500);
+    }, 1000);
     return () => clearInterval(id);
-  }, [kandidat, fase, slutt]);
+  }, [kilde, kandidat, fase, slutt, oppdater, listeId]);
 
   // Samtaletid
   useEffect(() => {
@@ -214,55 +219,72 @@ export default function Ringemodus() {
     return () => clearInterval(id);
   }, [fase]);
 
-  // Hurtigtaster 1 til 6 velger utfall
+  // Nedtelling til neste samtale
   useEffect(() => {
-    if (!kandidat) return;
+    if (fase !== "nedtelling") return;
+    if (teller <= 0) {
+      const id = setTimeout(ringNeste, 0);
+      return () => clearTimeout(id);
+    }
+    const id = setTimeout(() => setTeller((t) => t - 1), 1000);
+    return () => clearTimeout(id);
+  }, [fase, teller, ringNeste]);
+
+  const leggPaa = useCallback(() => linje.current?.leggPaa(), []);
+
+  const demp = useCallback(() => {
+    setDempet((d) => {
+      linje.current?.demp(!d);
+      return !d;
+    });
+  }, []);
+
+  // Hurtigtaster: 1 til 6 velger utfall, Enter lagrer, M demper, L legger på
+  useEffect(() => {
     const tast = (e: KeyboardEvent) => {
-      const maal = e.target as HTMLElement;
-      if (maal.closest("input, textarea, select") || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const iFelt = (e.target as HTMLElement).closest("input, textarea, select");
+      if (iFelt || !kandidat) return;
       const u = UTFALL[Number(e.key) - 1];
       if (u) setValgt(u.id);
+      else if (e.key === "Enter") skjema.current?.requestSubmit();
+      else if (e.key.toLowerCase() === "m") demp();
+      else if (e.key.toLowerCase() === "l") leggPaa();
     };
     window.addEventListener("keydown", tast);
     return () => window.removeEventListener("keydown", tast);
-  }, [kandidat]);
-
-  function leggPaa() {
-    samtale.current?.disconnect();
-  }
-
-  function demp() {
-    samtale.current?.mute(!dempet);
-    setDempet(!dempet);
-  }
+  }, [kandidat, demp, leggPaa]);
 
   async function lagreUtfall(e: React.FormEvent) {
     e.preventDefault();
-    if (!kandidat || !valgt) return;
+    if (!kandidat || !valgt || lagrer) return;
+    if (valgt === "ring_tilbake" && !tid) {
+      setFeil("Velg når kandidaten skal ringes tilbake.");
+      return;
+    }
     setFeil(null);
     setLagrer(true);
     try {
-      await api("/api/app/utfall", {
-        body: {
-          kandidatId: kandidat.id,
-          utfall: valgt,
-          notat,
-          ringTilbakeTid: valgt === "ring_tilbake" && tid ? new Date(tid).toISOString() : null,
-          moteTid: valgt === "mote_booket" && tid ? new Date(tid).toISOString() : null,
-        },
+      await kilde.utfall({
+        kandidatId: kandidat.id,
+        utfall: valgt,
+        notat,
+        ringTilbakeTid: valgt === "ring_tilbake" ? new Date(tid).toISOString() : null,
+        moteTid: valgt === "mote_booket" && tid ? new Date(tid).toISOString() : null,
       });
       // Serveren legger på samtalen når utfallet er lagret. Lukk også linjen her.
-      samtale.current?.disconnect();
-      samtale.current = null;
-      hentTall().catch(() => {});
+      const aapen = linje.current;
+      linje.current = null;
+      aapen?.leggPaa();
+      oppdater(listeId).catch(() => {});
       if (pauseEtter) {
         setPauseEtter(false);
-        setKandidat(null);
-        nullstillSkjema();
-        setFase("pause");
-        hentMeg().catch(() => {});
+        tilPause();
       } else {
-        await ringNeste();
+        setKandidat(null);
+        nullstill();
+        setTeller(NEDTELLING);
+        setFase("nedtelling");
       }
     } catch (e) {
       haandter(e);
@@ -272,179 +294,382 @@ export default function Ringemodus() {
   }
 
   async function loggUt() {
-    telefon.current?.destroy();
-    await api("/api/app/ko/slipp", { method: "POST" }).catch(() => {});
-    await supabase().auth.signOut();
-    router.replace("/logg-inn");
+    kilde.avslutt();
+    await kilde.loggUt();
+    router.replace(kilde.demo ? "/" : "/logg-inn");
   }
 
   if (!meg) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-3xl items-center justify-center px-6">
-        {feil ? <p role="alert" className="text-red-600 dark:text-red-400">{feil}</p> : <p className="text-neutral-500">Laster</p>}
+      <main className="flex min-h-screen items-center justify-center bg-[#f2f4f3] px-6 text-slate-900">
+        {feil ? <p role="alert" className="text-red-700">{feil}</p> : <p className="text-slate-500">Laster</p>}
       </main>
     );
   }
 
-  const status =
-    fase === "henter" ? "Henter neste" : fase === "ringer" ? "Ringer" : fase === "samtale" ? `I samtale ${klokke(sekunder)}` : (slutt ?? "Linjen er lukket");
   const linjeAapen = fase === "ringer" || fase === "samtale";
-  const kreverTid = valgt === "ring_tilbake";
+  const iGang = fase !== "pause";
+  const svarprosent = tall.samtaler ? Math.round((tall.svar / tall.samtaler) * 100) : 0;
   const ekstra = kandidat ? Object.entries(kandidat.data).filter(([, v]) => typeof v === "string" || typeof v === "number") : [];
+  const nesteIKo = ko?.kommende[0] ?? null;
+
+  const status = {
+    pause: { tekst: "Pause", farge: "bg-slate-500" },
+    henter: { tekst: "Henter neste", farge: "animate-pulse bg-amber-400" },
+    ringer: { tekst: "Ringer", farge: "animate-pulse bg-amber-400" },
+    samtale: { tekst: "I samtale", farge: "bg-emerald-400" },
+    etter: { tekst: slutt ?? "Etterarbeid", farge: "bg-sky-400" },
+    nedtelling: { tekst: "Neste samtale", farge: "animate-pulse bg-emerald-400" },
+  }[fase];
+
+  const nokkeltall: [string, string | number][] = [
+    ["Samtaler", tall.samtaler],
+    ["Svar", tall.svar],
+    ["Svarprosent", `${svarprosent} %`],
+    ["Møter", tall.moter],
+    ["Ringetid", varighet(tall.ringetidSekunder)],
+  ];
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-6 px-5 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-xs font-medium uppercase tracking-widest text-neutral-500">{meg.kunde.navn}</p>
-          <p className="font-semibold">{meg.bruker.navn}</p>
+    <div className="flex min-h-screen flex-col bg-[#f2f4f3] text-slate-900">
+      {kilde.demo && (
+        <p className="bg-amber-300 px-4 py-1.5 text-center text-sm font-medium text-black">
+          Demo. Alle navn og numre er oppdiktet, og ingen blir ringt.
+        </p>
+      )}
+
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-slate-200 bg-white px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-[#0d1b16] text-emerald-400">
+            <Ikon navn="telefon" className="size-4" />
+          </span>
+          <div className="leading-tight">
+            <p className="text-sm font-semibold">{meg.kunde.navn} Dialer</p>
+            <p className="text-xs text-slate-500">{meg.bruker.navn}</p>
+          </div>
         </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-slate-500">Liste</span>
+          <select
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium disabled:bg-slate-100 disabled:text-slate-500"
+            value={listeId}
+            disabled={iGang}
+            onChange={(e) => {
+              setListeId(e.target.value);
+              oppdater(e.target.value).catch(haandter);
+            }}
+          >
+            {meg.ringelister.length === 0 && <option value="">Ingen lister</option>}
+            {meg.ringelister.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.navn}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <dl className="flex flex-1 flex-wrap items-center gap-x-6 gap-y-1">
+          {nokkeltall.map(([navn, verdi]) => (
+            <div key={navn} className="leading-tight">
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
+              <dd className="text-base font-semibold tabular-nums">{verdi}</dd>
+            </div>
+          ))}
+        </dl>
+
         <nav className="flex items-center gap-4 text-sm">
-          {meg.bruker.rolle === "admin" && <Link className="underline" href="/admin">Oppsett</Link>}
-          <button className="underline" onClick={loggUt}>Logg ut</button>
+          {meg.bruker.rolle === "admin" && <Link className="text-slate-600 underline" href="/admin">Oppsett</Link>}
+          <button className="text-slate-600 underline" onClick={loggUt}>
+            {kilde.demo ? "Lukk demo" : "Logg ut"}
+          </button>
         </nav>
       </header>
 
-      <dl className="grid grid-cols-3 gap-3">
-        {[
-          ["Samtaler i dag", tall.samtaler],
-          ["Svar", tall.svar],
-          ["Møter booket", tall.moter],
-        ].map(([navn, verdi]) => (
-          <div key={navn} className="rounded-xl border border-neutral-200 px-4 py-3 dark:border-neutral-800">
-            <dt className="text-xs text-neutral-500">{navn}</dt>
-            <dd className="text-2xl font-semibold tabular-nums">{verdi}</dd>
-          </div>
-        ))}
-      </dl>
-
-      {feil && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{feil}</p>}
-
-      {fase === "pause" && (
-        <section className="flex flex-col gap-4 rounded-2xl border border-neutral-200 p-6 dark:border-neutral-800">
-          <h1 className="text-2xl font-semibold tracking-tight">Klar til å ringe</h1>
-          {melding && <p role="status" className="text-neutral-600 dark:text-neutral-400">{melding}</p>}
-          {!meg.ringetid.tillatt && <p className="text-neutral-600 dark:text-neutral-400">{meg.ringetid.grunn}</p>}
-          {meg.ringelister.length ? (
-            <>
-              <label className="flex flex-col gap-1.5 text-sm font-medium">
-                Ringeliste
-                <select className={felt} value={listeId} onChange={(e) => setListeId(e.target.value)}>
-                  {meg.ringelister.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.navn} ({l.iKo} i kø)
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button className={hovedknapp} disabled={!listeId || !meg.ringetid.tillatt} onClick={ringNeste}>
-                Start ringing
-              </button>
-              <p className="text-sm text-neutral-500">
-                Dialeren ringer neste kandidat automatisk hver gang du lagrer et utfall. Bruk headset.
-              </p>
-            </>
-          ) : (
-            <p className="text-neutral-600 dark:text-neutral-400">Det finnes ingen ringelister ennå. De kommer fra CRM-en.</p>
-          )}
-        </section>
+      {feil && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-800">
+          {feil}
+        </p>
       )}
 
-      {fase !== "pause" && (
-        <section className="flex flex-col gap-5 rounded-2xl border border-neutral-200 p-6 dark:border-neutral-800">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p aria-live="polite" className="flex items-center gap-2 text-sm font-medium">
-                <span
-                  className={`inline-block size-2.5 rounded-full ${
-                    fase === "samtale" ? "bg-green-500" : linjeAapen || fase === "henter" ? "animate-pulse bg-amber-500" : "bg-neutral-400"
-                  }`}
-                />
-                {status}
-              </p>
-              <h1 className="mt-2 truncate text-2xl font-semibold tracking-tight">
-                {kandidat ? (kandidat.navn ?? kandidat.firma ?? "Uten navn") : "Vent litt"}
-              </h1>
-              {kandidat && (
-                <p className="mt-1 text-neutral-600 dark:text-neutral-400">
-                  {[kandidat.navn && kandidat.firma, visNummer(kandidat.telefon), kandidat.orgnr && `Org.nr. ${kandidat.orgnr}`]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              )}
-              {kandidat && kandidat.antallForsok > 0 && (
-                <p className="mt-1 text-sm text-neutral-500">
-                  Ringt {kandidat.antallForsok} {kandidat.antallForsok === 1 ? "gang" : "ganger"} før
-                </p>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <button className={biknapp} disabled={!linjeAapen} aria-pressed={dempet} onClick={demp}>
-                {dempet ? "Slå på mikrofon" : "Demp"}
-              </button>
-              <button className="rounded-lg bg-red-600 px-4 py-2.5 font-medium text-white disabled:opacity-40" disabled={!linjeAapen} onClick={leggPaa}>
-                Legg på
-              </button>
-            </div>
-          </div>
+      <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[260px_minmax(0,1fr)_390px] lg:items-start">
+        {/* Telefon og utfall. Først på mobil, til høyre på stor skjerm. */}
+        <div className="flex flex-col gap-4 lg:sticky lg:top-4 lg:order-3">
+          <section aria-label="Telefon" className="rounded-2xl bg-[#0d1b16] p-5 text-white shadow-lg">
+            <p aria-live="polite" className="flex items-center gap-2 text-sm font-medium text-white/80">
+              <span className={`inline-block size-2.5 rounded-full ${status.farge}`} />
+              {status.tekst}
+            </p>
 
-          {ekstra.length > 0 && (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              {ekstra.map(([navn, verdi]) => (
-                <div key={navn} className="contents">
-                  <dt className="text-neutral-500">{navn}</dt>
-                  <dd className="break-words">{String(verdi)}</dd>
+            {fase === "pause" && (
+              <div className="flex flex-col items-center gap-4 py-6 text-center">
+                <button
+                  onClick={ringNeste}
+                  disabled={!listeId || !meg.ringetid.tillatt}
+                  aria-label="Start ringing"
+                  className="flex size-24 items-center justify-center rounded-full bg-emerald-500 text-[#0d1b16] shadow-[0_0_0_10px_rgba(16,185,129,0.15)] transition hover:bg-emerald-400 disabled:bg-slate-600 disabled:text-slate-400 disabled:shadow-none"
+                >
+                  <Ikon navn="telefon" className="size-10" />
+                </button>
+                <div>
+                  <p className="text-lg font-semibold">Start ringing</p>
+                  <p className="mt-1 text-sm text-white/60">
+                    {!meg.ringetid.tillatt
+                      ? meg.ringetid.grunn
+                      : (melding ?? (ko ? `${ko.klare} klare i køen` : "Velg en ringeliste"))}
+                  </p>
                 </div>
-              ))}
-            </dl>
-          )}
+              </div>
+            )}
+
+            {fase === "nedtelling" && (
+              <div className="flex flex-col items-center gap-4 py-5 text-center">
+                <p className="text-6xl font-semibold tabular-nums">{teller}</p>
+                <p className="text-sm text-white/60">
+                  {nesteIKo ? `Ringer ${nesteIKo.navn ?? nesteIKo.firma ?? visNummer(nesteIKo.telefon)}` : "Ringer neste i køen"}
+                </p>
+                <div className="flex gap-2">
+                  <button className="rounded-full bg-emerald-500 px-5 py-2.5 font-semibold text-[#0d1b16] hover:bg-emerald-400" onClick={ringNeste}>
+                    Ring nå
+                  </button>
+                  <button className="flex items-center gap-1.5 rounded-full bg-white/10 px-5 py-2.5 font-medium hover:bg-white/20" onClick={() => tilPause()}>
+                    <Ikon navn="pause" className="size-4" /> Pause
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(fase === "henter" || fase === "ringer" || fase === "samtale" || fase === "etter") && (
+              <div className="flex flex-col items-center gap-1 pt-4 text-center">
+                <p className="text-2xl font-semibold tracking-tight tabular-nums">{kandidat ? visNummer(kandidat.telefon) : " "}</p>
+                <p className="truncate text-sm text-white/60">{kandidat ? (kandidat.navn ?? kandidat.firma ?? "Uten navn") : "Vent litt"}</p>
+                <p className={`my-2 text-5xl font-semibold tabular-nums ${fase === "samtale" ? "text-emerald-400" : "text-white/40"}`}>
+                  {klokke(sekunder)}
+                </p>
+                <div className="flex items-start justify-center gap-5">
+                  {[
+                    { navn: dempet ? "Dempet" : "Demp", ikon: dempet ? "dempet" : "mikrofon", paa: dempet, klikk: demp },
+                    { navn: "Tastatur", ikon: "tastatur", paa: visTaster, klikk: () => setVisTaster((v) => !v) },
+                  ].map((k) => (
+                    <button key={k.navn} disabled={!linjeAapen} aria-pressed={k.paa} onClick={k.klikk} className="group flex flex-col items-center gap-1.5 text-xs text-white/70 disabled:opacity-35">
+                      <span className={`flex size-14 items-center justify-center rounded-full transition ${k.paa ? "bg-white text-[#0d1b16]" : "bg-white/10 group-enabled:group-hover:bg-white/20"}`}>
+                        <Ikon navn={k.ikon as "mikrofon"} />
+                      </span>
+                      {k.navn}
+                    </button>
+                  ))}
+                  <button disabled={!linjeAapen} onClick={leggPaa} className="group flex flex-col items-center gap-1.5 text-xs text-white/70 disabled:opacity-35">
+                    <span className="flex size-14 items-center justify-center rounded-full bg-red-500 transition group-enabled:group-hover:bg-red-400">
+                      <Ikon navn="leggpaa" />
+                    </span>
+                    Legg på
+                  </button>
+                </div>
+                {visTaster && linjeAapen && (
+                  <div className="mt-4 grid w-full max-w-56 grid-cols-3 gap-2">
+                    {TASTER.map((t) => (
+                      <button key={t} onClick={() => linje.current?.tast(t)} className="rounded-xl bg-white/10 py-2.5 text-lg font-medium hover:bg-white/20">
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
 
           {kandidat && (
-            <form onSubmit={lagreUtfall} className="flex flex-col gap-4 border-t border-neutral-200 pt-5 dark:border-neutral-800">
+            <form ref={skjema} onSubmit={lagreUtfall} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
               <fieldset>
-                <legend className="mb-2 text-sm font-medium">Utfall</legend>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <legend className="mb-2 text-sm font-semibold">Utfall</legend>
+                <div className="grid grid-cols-2 gap-2">
                   {UTFALL.map((u, i) => (
                     <button
                       key={u.id}
                       type="button"
                       aria-pressed={valgt === u.id}
                       onClick={() => setValgt(u.id)}
-                      className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-left font-medium ${
-                        valgt === u.id
-                          ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                          : "border-neutral-300 dark:border-neutral-700"
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${
+                        valgt === u.id ? u.valgt : "border-slate-200 bg-slate-50 hover:border-slate-400"
                       }`}
                     >
-                      {u.navn}
-                      <kbd className="text-xs opacity-50">{i + 1}</kbd>
+                      <span className={`size-2.5 shrink-0 rounded-full ${valgt === u.id ? "bg-current" : u.prikk}`} />
+                      <span className="flex-1">{u.navn}</span>
+                      <kbd className="rounded border border-current/25 px-1.5 text-xs font-medium opacity-60">{i + 1}</kbd>
                     </button>
                   ))}
                 </div>
               </fieldset>
+
               {(valgt === "ring_tilbake" || valgt === "mote_booket") && (
-                <label className="flex flex-col gap-1.5 text-sm font-medium">
-                  {kreverTid ? "Ring tilbake" : "Tidspunkt for møtet (valgfritt)"}
-                  <input className={felt} type="datetime-local" required={kreverTid} value={tid} onChange={(e) => setTid(e.target.value)} />
-                </label>
+                <div className="flex flex-col gap-2">
+                  <label className="flex flex-col gap-1 text-sm font-medium">
+                    {valgt === "ring_tilbake" ? "Ring tilbake" : "Tidspunkt for møtet (valgfritt)"}
+                    <input
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                      type="datetime-local"
+                      value={tid}
+                      onChange={(e) => setTid(e.target.value)}
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {hurtigtider().map((h) => (
+                      <button key={h.navn} type="button" onClick={() => setTid(h.verdi)} className="rounded-full border border-slate-300 px-3 py-1 text-xs font-medium hover:border-slate-500">
+                        {h.navn}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
-              <label className="flex flex-col gap-1.5 text-sm font-medium">
+
+              <label className="flex flex-col gap-1 text-sm font-medium">
                 Notat
-                <textarea className={felt} rows={2} value={notat} onChange={(e) => setNotat(e.target.value)} />
+                <textarea
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                  rows={2}
+                  value={notat}
+                  onChange={(e) => setNotat(e.target.value)}
+                  placeholder="Hva ble sagt?"
+                />
               </label>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" className="size-4" checked={pauseEtter} onChange={(e) => setPauseEtter(e.target.checked)} />
-                  Ta pause etter denne
-                </label>
-                <button className={hovedknapp} disabled={!valgt || lagrer || fase === "henter"}>
-                  {lagrer ? "Lagrer" : pauseEtter ? "Lagre og ta pause" : "Lagre og ring neste"}
-                </button>
-              </div>
+
+              <button
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#0d1b16] px-4 py-3.5 font-semibold text-white transition hover:bg-[#16302a] disabled:bg-slate-300 disabled:text-slate-500"
+                disabled={!valgt || lagrer || fase === "henter"}
+              >
+                {lagrer ? "Lagrer" : pauseEtter ? "Lagre og ta pause" : "Lagre og ring neste"}
+                <kbd className="rounded border border-white/30 px-1.5 text-xs font-medium opacity-70">Enter</kbd>
+              </button>
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                <input type="checkbox" className="size-4" checked={pauseEtter} onChange={(e) => setPauseEtter(e.target.checked)} />
+                Ta pause etter denne
+              </label>
             </form>
           )}
+
+          <p className="hidden px-1 text-xs text-slate-500 lg:block">
+            Hurtigtaster: 1 til 6 velger utfall, Enter lagrer, M demper, L legger på.
+          </p>
+        </div>
+
+        {/* Kundekort */}
+        <section aria-label="Kundekort" className="min-w-0 rounded-2xl border border-slate-200 bg-white lg:order-2">
+          {kandidat ? (
+            <>
+              <div className="border-b border-slate-200 p-5">
+                <p className="text-sm font-medium text-slate-500">{kandidat.firma && kandidat.navn ? kandidat.firma : "Kandidat"}</p>
+                <h1 className="mt-0.5 text-3xl font-semibold tracking-tight">{kandidat.navn ?? kandidat.firma ?? "Uten navn"}</h1>
+                <div className="mt-3 flex flex-wrap gap-2 text-sm">
+                  <span className="rounded-full bg-slate-100 px-3 py-1 font-semibold tabular-nums">{visNummer(kandidat.telefon)}</span>
+                  {kandidat.orgnr && <span className="rounded-full bg-slate-100 px-3 py-1">Org.nr. {kandidat.orgnr}</span>}
+                  <span className="rounded-full bg-slate-100 px-3 py-1">
+                    {kandidat.antallForsok === 0 ? "Første forsøk" : `Forsøk ${kandidat.antallForsok + 1}`}
+                  </span>
+                </div>
+              </div>
+
+              {ekstra.length > 0 && (
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-b border-slate-200 p-5 sm:grid-cols-3">
+                  {ekstra.map(([navn, verdi]) => (
+                    <div key={navn} className="min-w-0">
+                      <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
+                      <dd className="mt-0.5 break-words font-medium">{String(verdi)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
+              <div className="p-5">
+                <h2 className="text-sm font-semibold">Historikk</h2>
+                {kandidat.historikk.length ? (
+                  <ol className="mt-3 flex flex-col gap-3">
+                    {kandidat.historikk.map((h, i) => (
+                      <li key={i} className="flex gap-3 text-sm">
+                        <span className={`mt-1.5 size-2.5 shrink-0 rounded-full ${UTFALL_NAVN[h.utfall]?.prikk ?? "bg-slate-300"}`} />
+                        <div className="min-w-0">
+                          <p>
+                            <span className="font-semibold">{UTFALL_NAVN[h.utfall]?.navn ?? h.utfall}</span>
+                            <span className="text-slate-500">
+                              {" "}
+                              {datoTid.format(new Date(h.tid))}
+                              {h.selger && `, ${h.selger}`}
+                              {h.varighetSekunder ? `, ${klokke(h.varighetSekunder)}` : ""}
+                            </span>
+                          </p>
+                          {h.notat && <p className="mt-0.5 break-words text-slate-700">{h.notat}</p>}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="mt-2 text-sm text-slate-500">Ingen tidligere samtaler med denne kandidaten.</p>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex min-h-64 flex-col items-center justify-center gap-2 p-8 text-center">
+              <h1 className="text-xl font-semibold">
+                {fase === "pause" ? "Klar når du er" : fase === "nedtelling" ? "Utfallet er lagret" : "Henter neste kandidat"}
+              </h1>
+              <p className="max-w-sm text-sm text-slate-500">
+                {fase === "pause"
+                  ? "Trykk på den grønne knappen for å starte. Dialeren ringer neste kandidat hver gang du lagrer et utfall. Bruk headset."
+                  : "Kundekortet vises her når neste samtale starter."}
+              </p>
+            </div>
+          )}
         </section>
-      )}
-    </main>
+
+        {/* Kø */}
+        <aside aria-label="Kø" className="rounded-2xl border border-slate-200 bg-white lg:order-1">
+          <div className="flex items-baseline justify-between border-b border-slate-200 px-4 py-3">
+            <h2 className="text-sm font-semibold">Kø</h2>
+            <p className="text-xs text-slate-500">{ko ? `${ko.klare} klare, ${ko.venter} venter` : ""}</p>
+          </div>
+          {kandidat && (
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-emerald-50 px-4 py-2.5">
+              <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-white">Nå</span>
+              <div className="min-w-0 text-sm">
+                <p className="truncate font-semibold">{kandidat.navn ?? kandidat.firma ?? visNummer(kandidat.telefon)}</p>
+                {kandidat.navn && kandidat.firma && <p className="truncate text-xs text-slate-600">{kandidat.firma}</p>}
+              </div>
+            </div>
+          )}
+          {ko?.kommende.length ? (
+            <ol>
+              {ko.kommende.map((k, i) => (
+                <li key={k.id} className="flex items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0">
+                  <span className="w-5 text-right text-xs tabular-nums text-slate-400">{i + 1}</span>
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className="truncate font-medium">{k.navn ?? k.firma ?? visNummer(k.telefon)}</p>
+                    <p className="truncate text-xs text-slate-500">{k.navn && k.firma ? k.firma : visNummer(k.telefon)}</p>
+                  </div>
+                  {k.ringTilbake ? (
+                    <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">Avtalt</span>
+                  ) : k.antallForsok > 0 ? (
+                    <span className="shrink-0 text-[11px] text-slate-500">Ringt {k.antallForsok} {k.antallForsok === 1 ? "gang" : "ganger"}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="px-4 py-6 text-sm text-slate-500">{ko ? "Ingen flere klare i køen." : "Velg en ringeliste."}</p>
+          )}
+          {ko && ko.tilbakeringinger.length > 0 && (
+            <div className="border-t border-slate-200">
+              <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Tilbakeringinger</h3>
+              <ul className="pb-2">
+                {ko.tilbakeringinger.map((t) => (
+                  <li key={t.id} className="flex items-baseline justify-between gap-3 px-4 py-1.5 text-sm">
+                    <span className="truncate">{t.navn ?? t.firma ?? "Uten navn"}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-slate-500">{datoTid.format(new Date(t.tid))}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </aside>
+      </main>
+    </div>
   );
 }
