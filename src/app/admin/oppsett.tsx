@@ -108,8 +108,9 @@ export default function Oppsett() {
         <Link className="text-sm underline" href="/ring">Til ringing</Link>
       </header>
 
-      {feil && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{feil}</p>}
-      {melding && <p role="status" className="rounded-lg bg-neutral-100 px-4 py-3 text-sm dark:bg-neutral-900">{melding}</p>}
+      {/* Meldingene følger med når man blar, så svaret på et trykk langt nede på siden synes. */}
+      {feil && <p role="alert" className="sticky top-3 z-10 rounded-lg bg-red-50 px-4 py-3 shadow-md text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{feil}</p>}
+      {melding && <p role="status" className="sticky top-3 z-10 rounded-lg bg-emerald-50 px-4 py-3 font-medium text-emerald-900 shadow-md text-sm">{melding}</p>}
 
       <section className={boks}>
         <h2 className="text-lg font-semibold">I dag</h2>
