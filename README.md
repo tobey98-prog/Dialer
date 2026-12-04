@@ -20,3 +20,4 @@ npm run dev
 - `src/app` – sider og API-ruter
 - `src/app/api/health` – enkel statussjekk
 - `src/lib/telefoni` – grensesnittet alle telefonileverandører må følge
+- `docs/produktplan.md` – produktplanen med faser, status og arbeidsregler
