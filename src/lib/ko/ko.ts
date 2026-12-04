@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { db } from "@/lib/db/klient";
 import { UTFALL, type Bruker, type Kandidat, type Kunde, type Nummer, type Ringeliste, type Samtale, type Utfall } from "@/lib/db/typer";
@@ -276,6 +277,25 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
     throw new ApiFeil(400, "mangler_tid", "ringTilbakeTid må fylles ut når utfallet er ring tilbake.");
   }
 
+  // Et booket møte må ha nok til at CRM-en kan lage møtet og sende bekreftelse.
+  const felt: Record<string, string> = {};
+  if (utfall === "mote_booket") {
+    const mote = (inn.mote ?? {}) as Record<string, unknown>;
+    const kontakt = tekst(mote.kontaktperson);
+    const epost = tekst(mote.epost)?.toLowerCase();
+    if (!moteTid || Date.parse(moteTid) <= Date.now()) {
+      throw new ApiFeil(400, "mangler_motetid", "Velg et tidspunkt for møtet fram i tid.");
+    }
+    if (!kontakt || !epost || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(epost)) {
+      throw new ApiFeil(400, "mangler_kontakt", "Fyll ut kontaktperson og en gyldig e-postadresse for møtet.");
+    }
+    felt.kontaktperson = kontakt;
+    felt.epost = epost;
+    const mobil = tekst(mote.mobil);
+    if (mobil) felt.mobil = mobil;
+    felt.motetype = ["video", "telefon", "fysisk"].includes(String(mote.motetype)) ? String(mote.motetype) : "video";
+  }
+
   const kandidat = ok(
     await db()
       .from("kandidater")
@@ -301,6 +321,36 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
       .maybeSingle(),
   ) as Samtale | null;
 
+  let status: Kandidat["status"] = "ferdig";
+  if (utfall === "ring_tilbake") status = "ring_tilbake";
+  else if (utfall === "ikke_svar" && kandidat.antall_forsok < kunde.maks_forsok) status = "ko";
+
+  const id = randomUUID();
+  const notat = tekst(inn.notat);
+  const hendelse = {
+    id,
+    utfall,
+    notat,
+    ringTilbakeTid,
+    moteTid,
+    felt,
+    registrert: new Date().toISOString(),
+    kandidat: { id: kandidat.id, eksternId: kandidat.ekstern_id, telefon: kandidat.telefon, status, antallForsok: kandidat.antall_forsok },
+    bruker: { id: bruker.id, navn: bruker.navn, epost: bruker.epost },
+    samtale: samtale && samtaleUt(samtale),
+  };
+
+  // Et møte bekreftes av CRM-en før det lagres, så selgeren får vite det mens
+  // kunden ennå er på tråden hvis tiden er opptatt. Svarkode 409 eller 422 betyr avvist.
+  let advarsel: string | null = null;
+  if (utfall === "mote_booket") {
+    const svar = await sendWebhook(kunde, "utfall.registrert", hendelse, { timeoutMs: 25_000 });
+    if (svar.kode === 409 || svar.kode === 422) {
+      throw new ApiFeil(409, "avvist_av_crm", svar.melding ?? "Møtet ble ikke godtatt. Velg en annen tid.");
+    }
+    if (svar.sendt && !svar.levert) advarsel = "Utfallet er lagret, men møtet ble ikke bekreftet av CRM-en. Sjekk at møtet ligger der.";
+  }
+
   // Automatisk avslutning: legg på hvis samtalen fortsatt er i gang.
   if (samtale && !FERDIGE_STATUSER.includes(samtale.status)) {
     try {
@@ -310,27 +360,20 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
     }
   }
 
-  const notat = tekst(inn.notat);
-  const rad = ok(
-    await db()
-      .from("utfall")
-      .insert({
-        kunde_id: kunde.id,
-        kandidat_id: kandidat.id,
-        samtale_id: samtale?.id ?? null,
-        bruker_id: bruker.id,
-        utfall,
-        notat,
-        ring_tilbake_tid: ringTilbakeTid,
-        mote_tid: moteTid,
-      })
-      .select("id, opprettet")
-      .single(),
-  ) as { id: string; opprettet: string };
-
-  let status: Kandidat["status"] = "ferdig";
-  if (utfall === "ring_tilbake") status = "ring_tilbake";
-  else if (utfall === "ikke_svar" && kandidat.antall_forsok < kunde.maks_forsok) status = "ko";
+  ok(
+    await db().from("utfall").insert({
+      id,
+      kunde_id: kunde.id,
+      kandidat_id: kandidat.id,
+      samtale_id: samtale?.id ?? null,
+      bruker_id: bruker.id,
+      utfall,
+      notat,
+      ring_tilbake_tid: ringTilbakeTid,
+      mote_tid: moteTid,
+      felt,
+    }),
+  );
 
   ok(
     await db()
@@ -346,19 +389,7 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
       .eq("id", kandidat.id),
   );
 
-  after(() =>
-    sendWebhook(kunde, "utfall.registrert", {
-      id: rad.id,
-      utfall,
-      notat,
-      ringTilbakeTid,
-      moteTid,
-      registrert: rad.opprettet,
-      kandidat: { id: kandidat.id, eksternId: kandidat.ekstern_id, telefon: kandidat.telefon, status, antallForsok: kandidat.antall_forsok },
-      bruker: { id: bruker.id, navn: bruker.navn, epost: bruker.epost },
-      samtale: samtale && samtaleUt(samtale),
-    }),
-  );
+  if (utfall !== "mote_booket") after(() => sendWebhook(kunde, "utfall.registrert", hendelse).then(() => {}));
 
-  return { id: rad.id, kandidatStatus: status };
+  return { id, kandidatStatus: status, advarsel };
 }

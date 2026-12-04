@@ -45,7 +45,7 @@ export const POST = rute(async (request) => {
 
   // Koden ligger etter #, så den aldri havner i serverlogger.
   return Response.json({
-    url: `${basisUrl(request)}/innebygd#kode=${encodeURIComponent(kode)}`,
+    url: `${basisUrl(request)}/${inn.side === "ring" ? "ring" : "innebygd"}#kode=${encodeURIComponent(kode)}`,
     bruker: { id: bruker.id, navn: bruker.navn, epost: bruker.epost },
   });
 });

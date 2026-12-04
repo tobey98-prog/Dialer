@@ -17,7 +17,7 @@ export const POST = rute(async (request) => {
   const liste = (inn.ringeliste ?? {}) as Record<string, unknown>;
   const listeEksternId = tekst(liste.eksternId);
   if (!listeEksternId) throw new ApiFeil(400, "mangler_ringeliste", "ringeliste.eksternId må fylles ut.");
-  if (!Array.isArray(inn.kandidater) || !inn.kandidater.length) {
+  if (!Array.isArray(inn.kandidater) || (!inn.kandidater.length && inn.erstatt !== true)) {
     throw new ApiFeil(400, "mangler_kandidater", "kandidater må være en liste med minst en kandidat.");
   }
   if (inn.kandidater.length > MAKS_PER_KALL) {
@@ -97,5 +97,25 @@ export const POST = rute(async (request) => {
     }
   }
 
-  return Response.json({ ringeliste: { id: ringeliste.id, eksternId: listeEksternId, navn: ringeliste.navn }, lagret, avvist });
+  // erstatt: listen i kallet er hele ringelisten. CRM-en eier hvem som skal ringes.
+  let tattUt = 0;
+  let lagtTilbake = 0;
+  if (inn.erstatt === true) {
+    const iListen = ok(
+      await db().from("kandidater").select("id, ekstern_id, status").eq("ringeliste_id", ringeliste.id).in("status", ["ko", "ring_tilbake", "ferdig"]),
+    ) as { id: string; ekstern_id: string; status: string }[];
+    const ut = iListen.filter((k) => k.status !== "ferdig" && !rader.has(k.ekstern_id)).map((k) => k.id);
+    const inn2 = iListen.filter((k) => k.status === "ferdig" && rader.has(k.ekstern_id)).map((k) => k.id);
+    for (let i = 0; i < ut.length; i += 200) {
+      ok(await db().from("kandidater").update({ status: "ferdig", ring_tilbake_tid: null, oppdatert: naa }).in("id", ut.slice(i, i + 200)));
+    }
+    // Kommer en ferdig kandidat tilbake fra CRM-en, skal den ringes igjen. Hviletiden mellom forsøk gjelder fortsatt.
+    for (let i = 0; i < inn2.length; i += 200) {
+      ok(await db().from("kandidater").update({ status: "ko", antall_forsok: 0, oppdatert: naa }).in("id", inn2.slice(i, i + 200)));
+    }
+    tattUt = ut.length;
+    lagtTilbake = inn2.length;
+  }
+
+  return Response.json({ ringeliste: { id: ringeliste.id, eksternId: listeEksternId, navn: ringeliste.navn }, lagret, avvist, tattUt, lagtTilbake });
 });

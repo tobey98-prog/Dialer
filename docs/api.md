@@ -46,6 +46,7 @@ Feil kommer alltid på samme form:
 - `organisasjonsform` `ENK` og `PRIVAT` blir aldri ringt før `reservasjonSjekket` er satt. Send `true` (sjekket nå) eller et tidspunkt.
 - `reservert: true` betyr at kandidaten står i Reservasjonsregisteret. Den blir aldri ringt.
 - `data` vises for selgeren på kandidatkortet.
+- `erstatt: true` betyr at kallet inneholder hele ringelisten. Kandidater i listen som ikke er med, tas ut av køen. Kandidater som er ferdige i dialeren, men er med i kallet, legges i køen igjen. Slik eier CRM-en hvem som skal ringes. Hviletiden mellom to forsøk gjelder fortsatt.
 - Maks 1000 kandidater per kall.
 
 Svar:
@@ -74,7 +75,7 @@ Kandidaten blir ikke ringt mer. Samtalelogg og utfall blir liggende.
 
 `POST /api/v1/okter` med `{ "epost": "selger@firma.no", "navn": "Anna Selger" }`
 
-Gir en adresse til telefonpanelet med engangskode, så selgeren slipper egen innlogging. Se `innebygging.md`.
+Gir en adresse til telefonpanelet med engangskode, så selgeren slipper egen innlogging. Se `innebygging.md`. Med `"side": "ring"` går adressen til hele ringesiden i stedet, med kø og utfall.
 
 ```json
 { "url": "https://.../innebygd#kode=...", "bruker": { "id": "...", "navn": "Anna Selger", "epost": "selger@firma.no" } }
@@ -115,6 +116,7 @@ Sendes når selgeren lagrer et utfall.
     "notat": "Møte på Teams",
     "ringTilbakeTid": null,
     "moteTid": "2026-12-08T09:00:00.000Z",
+    "felt": { "kontaktperson": "Kari Nordmann", "epost": "kari@firma.no", "mobil": "+4799887766", "motetype": "video" },
     "registrert": "2026-12-04T10:15:00.000Z",
     "kandidat": { "id": "...", "eksternId": "lead-881", "telefon": "+4722334455", "status": "ferdig", "antallForsok": 1 },
     "bruker": { "id": "...", "navn": "Anna Selger", "epost": "anna@404ai.no" },
@@ -122,6 +124,10 @@ Sendes når selgeren lagrer et utfall.
   }
 }
 ```
+
+`id` er unik per utfall. Bruk den til å unngå at samme utfall behandles to ganger.
+
+**Møte booket bekreftes av mottakeren.** For `mote_booket` venter dialeren på svaret før utfallet lagres, så selgeren får beskjed mens kunden er på tråden. Svar `200` når møtet er opprettet. Svar `409` eller `422` med `{ "feil": { "melding": "Tiden er opptatt. Velg en annen tid." } }` for å avvise: selgeren ser meldingen og velger på nytt. `felt` har kontaktperson, e-post, mobil og møtetype (`video`, `telefon`, `fysisk`). Andre utfall sendes etter at de er lagret, og svaret påvirker dem ikke.
 
 Utfallene er de samme som i ringemodus i CRM-en: `snakket_med`, `mote_booket`, `ring_tilbake`, `ikke_svar`, `nei_takk`, `feil_nummer`.
 

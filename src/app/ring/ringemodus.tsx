@@ -111,6 +111,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const [valgt, setValgt] = useState<UtfallId | null>(null);
   const [notat, setNotat] = useState("");
   const [tid, setTid] = useState("");
+  const [mote, setMote] = useState({ kontaktperson: "", epost: "", mobil: "", motetype: "video" as "video" | "telefon" | "fysisk" });
   const [lagrer, setLagrer] = useState(false);
   const [melding, setMelding] = useState<string | null>(null);
   const [feil, setFeil] = useState<string | null>(null);
@@ -154,6 +155,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   function nullstill() {
     setValgt(null);
     setNotat("");
+    setMote({ kontaktperson: "", epost: "", mobil: "", motetype: "video" });
     setTid("");
     setSlutt(null);
     setSekunder(0);
@@ -273,16 +275,25 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
       setFeil("Velg når kandidaten skal ringes tilbake.");
       return;
     }
+    const kontaktperson = mote.kontaktperson.trim() || kandidat.navn || "";
+    if (valgt === "mote_booket" && (!tid || !kontaktperson || !mote.epost.trim())) {
+      setFeil("Fyll ut tidspunkt, kontaktperson og e-post for møtet.");
+      return;
+    }
     setFeil(null);
     setLagrer(true);
     try {
-      await kilde.utfall({
+      const advarsel = await kilde.utfall({
         kandidatId: kandidat.id,
         utfall: valgt,
         notat,
         ringTilbakeTid: valgt === "ring_tilbake" ? new Date(tid).toISOString() : null,
         moteTid: valgt === "mote_booket" && tid ? new Date(tid).toISOString() : null,
+        ...(valgt === "mote_booket"
+          ? { mote: { kontaktperson, epost: mote.epost.trim(), mobil: mote.mobil.trim() || kandidat.telefon, motetype: mote.motetype } }
+          : {}),
       });
+      if (advarsel) setFeil(advarsel);
       // Serveren legger på samtalen når utfallet er lagret. Lukk også linjen her.
       const aapen = linje.current;
       linje.current = null;
@@ -515,7 +526,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
               {(valgt === "ring_tilbake" || valgt === "mote_booket") && (
                 <div className="flex flex-col gap-2">
                   <label className="flex flex-col gap-1 text-sm font-medium">
-                    {valgt === "ring_tilbake" ? "Ring tilbake" : "Tidspunkt for møtet (valgfritt)"}
+                    {valgt === "ring_tilbake" ? "Ring tilbake" : "Tidspunkt for møtet"}
                     <input
                       className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
                       type="datetime-local"
@@ -530,6 +541,51 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {valgt === "mote_booket" && kandidat && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1 text-sm font-medium">
+                    Kontaktperson
+                    <input
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                      value={mote.kontaktperson}
+                      placeholder={kandidat.navn ?? ""}
+                      onChange={(e) => setMote((m) => ({ ...m, kontaktperson: e.target.value }))}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium">
+                    E-post
+                    <input
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                      type="email"
+                      value={mote.epost}
+                      onChange={(e) => setMote((m) => ({ ...m, epost: e.target.value }))}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium">
+                    Mobil
+                    <input
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                      type="tel"
+                      value={mote.mobil}
+                      placeholder={visNummer(kandidat.telefon)}
+                      onChange={(e) => setMote((m) => ({ ...m, mobil: e.target.value }))}
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1 text-sm font-medium">
+                    Type møte
+                    <select
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
+                      value={mote.motetype}
+                      onChange={(e) => setMote((m) => ({ ...m, motetype: e.target.value as "video" | "telefon" | "fysisk" }))}
+                    >
+                      <option value="video">Video</option>
+                      <option value="telefon">Telefon</option>
+                      <option value="fysisk">Fysisk</option>
+                    </select>
+                  </label>
                 </div>
               )}
 

@@ -65,6 +65,8 @@ export interface LagreUtfall {
   notat: string;
   ringTilbakeTid: string | null;
   moteTid: string | null;
+  /** Fylles ut når utfallet er møte booket. */
+  mote?: { kontaktperson: string; epost: string; mobil: string; motetype: "video" | "telefon" | "fysisk" };
 }
 
 export interface Kilde {
@@ -76,7 +78,8 @@ export interface Kilde {
   ring(kandidatId: string): Promise<Linje>;
   /** Status på samtalen med kandidaten: ringer, besvart, ikke_svar, opptatt, feilet eller avsluttet. */
   status(kandidatId: string): Promise<string | null>;
-  utfall(inn: LagreUtfall): Promise<void>;
+  /** Gir en advarsel tilbake hvis utfallet ble lagret, men noe bør sjekkes. */
+  utfall(inn: LagreUtfall): Promise<string | null | void>;
   slipp(): Promise<void>;
   loggUt(): Promise<void>;
   avslutt(): void;
@@ -142,7 +145,7 @@ export const ekteKilde: Kilde = {
     const { samtale } = await api<{ samtale: { status: string } | null }>(`/api/app/samtale?kandidatId=${kandidatId}`);
     return samtale?.status ?? null;
   },
-  utfall: async (inn) => void (await api("/api/app/utfall", { body: inn })),
+  utfall: async (inn) => (await api<{ advarsel?: string | null }>("/api/app/utfall", { body: inn })).advarsel ?? null,
   slipp: async () => void (await api("/api/app/ko/slipp", { method: "POST" })),
   async loggUt() {
     await api("/api/app/ko/slipp", { method: "POST" }).catch(() => {});
