@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, IkkeInnlogget } from "@/lib/klient/api";
 
 interface Data {
-  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean };
+  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean; maksForsok: number; hvileMinutter: number; spreForsok: boolean; tiderUrl: string | null };
   numre: { id: string; nummer: string; etikett: string | null; standard: boolean; aktiv: boolean }[];
   ringelister: { id: string; navn: string; nummer_id: string | null }[];
   brukere: { id: string; navn: string; epost: string; rolle: string; aktiv: boolean }[];
@@ -181,6 +181,51 @@ export default function Oppsett() {
         >
           <input className={felt} name="navn" required placeholder="Navn, for eksempel 404AI-CRM" aria-label="Navn på nøkkelen" />
           <button className={knapp}>Lag nøkkel</button>
+        </form>
+      </section>
+
+      <section className={boks}>
+        <h2 className="text-lg font-semibold">Gjenoppringing</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Den som ikke svarer, blir liggende i listen og kommer tilbake i køen av seg selv. Her bestemmer du hvor mange ganger og hvor tett.
+        </p>
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={skjema((v) =>
+            endre({ maksForsok: Number(v.maksForsok), hvileMinutter: Math.round(Number(v.hvileTimer.replace(",", ".")) * 60), spreForsok: v.spreForsok === "on" }).then(() =>
+              setMelding("Reglene for gjenoppringing er lagret."),
+            ),
+          )}
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Antall forsøk per kandidat
+              <input className={felt} name="maksForsok" type="number" min={1} max={10} required defaultValue={data.kunde.maksForsok} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-medium">
+              Timer mellom to forsøk
+              <input className={felt} name="hvileTimer" type="number" min={0.25} max={168} step={0.25} required defaultValue={data.kunde.hvileMinutter / 60} />
+            </label>
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="spreForsok" className="mt-0.5 size-4" defaultChecked={data.kunde.spreForsok} />
+            <span>
+              Spre forsøkene utover dagen. Fra og med tredje forsøk ringes kandidaten neste arbeidsdag, om formiddagen hvis forrige forsøk var om
+              ettermiddagen, og omvendt.
+            </span>
+          </label>
+          <button className={`${knapp} self-start`}>Lagre</button>
+        </form>
+      </section>
+
+      <section className={boks}>
+        <h2 className="text-lg font-semibold">Ledige møtetider</h2>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+          Når en selger booker møte, spør dialeren denne adressen om ledige tider den valgte dagen. Uten adresse vises alle halvtimer i ringetiden.
+        </p>
+        <form className="flex gap-2" onSubmit={skjema((v) => endre({ tiderUrl: v.url }).then(() => setMelding("Adressen for ledige møtetider er lagret.")))}>
+          <input className={felt} name="url" type="url" defaultValue={data.kunde.tiderUrl ?? ""} placeholder="https://" aria-label="Adresse for ledige møtetider" />
+          <button className={knapp}>Lagre</button>
         </form>
       </section>
 

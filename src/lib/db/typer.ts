@@ -19,6 +19,8 @@ export interface Kunde {
   webhook_url: string | null;
   webhook_hemmelighet: string | null;
   innebygd_fra: string[];
+  spre_forsok: boolean;
+  tider_url: string | null;
 }
 
 export interface Bruker {
@@ -69,6 +71,7 @@ export interface Kandidat {
   ring_tilbake_tid: string | null;
   antall_forsok: number;
   siste_forsok: string | null;
+  neste_tidligst: string | null;
   siste_utfall: Utfall | null;
   data: Record<string, unknown>;
 }

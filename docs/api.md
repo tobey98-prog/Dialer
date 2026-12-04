@@ -49,6 +49,10 @@ Feil kommer alltid på samme form:
 - `erstatt: true` betyr at kallet inneholder hele ringelisten. Kandidater i listen som ikke er med, tas ut av køen. Kandidater som er ferdige i dialeren, men er med i kallet, legges i køen igjen. Slik eier CRM-en hvem som skal ringes. Hviletiden mellom to forsøk gjelder fortsatt.
 - Maks 1000 kandidater per kall.
 
+### Den som ikke svarer
+
+En kandidat som ikke svarer, blir liggende i samme ringeliste og kommer tilbake i køen av seg selv. Kunden setter antall forsøk og tiden mellom to forsøk under Oppsett. Med spredning på ringes kandidaten fra og med tredje forsøk neste arbeidsdag, på den andre halvdelen av dagen. Når siste forsøk er brukt, får kandidaten status `ferdig`, og det står i `utfall.registrert`. Sender CRM-en hele listen med `erstatt`, er det CRM-en som bestemmer når neste forsøk kommer, og da gjelder bare tiden mellom to forsøk her.
+
 Svar:
 
 ```json
@@ -130,6 +134,24 @@ Sendes når selgeren lagrer et utfall.
 **Møte booket bekreftes av mottakeren.** For `mote_booket` venter dialeren på svaret før utfallet lagres, så selgeren får beskjed mens kunden er på tråden. Svar `200` når møtet er opprettet. Svar `409` eller `422` med `{ "feil": { "melding": "Tiden er opptatt. Velg en annen tid." } }` for å avvise: selgeren ser meldingen og velger på nytt. `felt` har kontaktperson, e-post, mobil og møtetype (`video`, `telefon`, `fysisk`). Andre utfall sendes etter at de er lagret, og svaret påvirker dem ikke.
 
 Utfallene er de samme som i ringemodus i CRM-en: `snakket_med`, `mote_booket`, `ring_tilbake`, `ikke_svar`, `nei_takk`, `feil_nummer`.
+
+## Ledige møtetider
+
+Legges det inn en adresse for ledige møtetider under Oppsett, spør dialeren den når en selger skal booke møte og har valgt dag:
+
+`POST <adressen>` med samme signatur som webhooks (`X-Dialer-Signatur`).
+
+```json
+{ "dato": "2026-12-08", "tidssone": "Europe/Oslo", "bruker": { "navn": "Anna Selger", "epost": "anna@404ai.no" }, "kandidat": { "eksternId": "lead-881" } }
+```
+
+Svar med starttidene som er ledige den dagen:
+
+```json
+{ "tider": ["2026-12-08T08:00:00.000Z", "2026-12-08T08:30:00.000Z"] }
+```
+
+Svarer ikke adressen innen seks sekunder, eller er den ikke satt, vises alle halvtimer i ringetiden.
 
 ### samtale.avsluttet
 

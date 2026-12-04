@@ -4,6 +4,7 @@ import { after } from "next/server";
 import { db } from "@/lib/db/klient";
 import { UTFALL, type Bruker, type Kandidat, type Kunde, type Nummer, type Ringeliste, type Samtale, type Utfall } from "@/lib/db/typer";
 import { ApiFeil, ok, tekst } from "@/lib/api/svar";
+import { nesteForsokTid } from "@/lib/regler/forsok";
 import { sjekkRingetid } from "@/lib/regler/ringetid";
 import { telefoni, type Oppringing, type SamtaleHendelse } from "@/lib/telefoni";
 import { sendWebhook } from "@/lib/webhook";
@@ -392,6 +393,8 @@ export async function registrerUtfall(bruker: Bruker, kunde: Kunde, inn: Record<
         status,
         siste_utfall: utfall,
         ring_tilbake_tid: utfall === "ring_tilbake" ? ringTilbakeTid : null,
+        // Svarte ikke: neste forsøk spres til et annet tidspunkt, se nesteForsokTid.
+        neste_tidligst: utfall === "ikke_svar" && status === "ko" ? nesteForsokTid(new Date(), kandidat.antall_forsok, kunde).toISOString() : null,
         laast_av: null,
         laast_tid: null,
         oppdatert: new Date().toISOString(),

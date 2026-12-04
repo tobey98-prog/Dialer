@@ -20,6 +20,8 @@ async function oppsett(kunde: Kunde) {
       opptakStandard: kunde.opptak_standard,
       maksForsok: kunde.maks_forsok,
       hvileMinutter: kunde.hvile_minutter,
+      spreForsok: kunde.spre_forsok,
+      tiderUrl: kunde.tider_url,
       webhookUrl: kunde.webhook_url,
       harWebhookHemmelighet: Boolean(kunde.webhook_hemmelighet),
     },
@@ -56,6 +58,22 @@ export const PATCH = rute(async (request) => {
     endring.webhook_hemmelighet = webhookHemmelighet;
   }
   if (typeof inn.opptakStandard === "boolean") endring.opptak_standard = inn.opptakStandard;
+  if ("maksForsok" in inn) {
+    const n = Number(inn.maksForsok);
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new ApiFeil(400, "ugyldig_forsok", "Antall forsøk må være mellom 1 og 10.");
+    endring.maks_forsok = n;
+  }
+  if ("hvileMinutter" in inn) {
+    const n = Number(inn.hvileMinutter);
+    if (!Number.isInteger(n) || n < 5 || n > 10080) throw new ApiFeil(400, "ugyldig_hvile", "Tiden mellom forsøk må være mellom 5 minutter og 7 dager.");
+    endring.hvile_minutter = n;
+  }
+  if (typeof inn.spreForsok === "boolean") endring.spre_forsok = inn.spreForsok;
+  if ("tiderUrl" in inn) {
+    const url = tekst(inn.tiderUrl);
+    if (url && !/^https:\/\//.test(url)) throw new ApiFeil(400, "ugyldig_url", "Adressen må starte med https://.");
+    endring.tider_url = url;
+  }
   if (Object.keys(endring).length) ok(await db().from("kunder").update(endring).eq("id", kunde.id));
 
   if (inn.nyttNummer && typeof inn.nyttNummer === "object") {

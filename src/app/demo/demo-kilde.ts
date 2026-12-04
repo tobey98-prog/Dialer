@@ -138,6 +138,16 @@ export function lagDemoKilde(): Kilde {
       else k.ferdig = true;
       aktiv = null;
     },
+    async motetider(dato) {
+      // Halvtimer fra 09 til 15, med noen opptatt, så valget ser ekte ut.
+      const tider: string[] = [];
+      for (let t = 9 * 60; t < 15 * 60; t += 30) {
+        const d = new Date(`${dato}T00:00:00`);
+        d.setMinutes(t);
+        if (d.getTime() > Date.now() && (t / 30) % 4 !== 1) tider.push(d.toISOString());
+      }
+      return { tider, kilde: "kalender" as const };
+    },
     async slipp() {
       stopp();
       aktiv = null;

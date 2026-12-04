@@ -41,6 +41,13 @@ export interface Ko {
   venter: number;
   kommende: { id: string; navn: string | null; firma: string | null; telefon: string; antallForsok: number; ringTilbake: boolean }[];
   tilbakeringinger: { id: string; navn: string | null; firma: string | null; tid: string }[];
+  /** Kandidater som kommer tilbake senere: avtalt tilbakeringing eller hvile etter et forsøk uten svar. */
+  ventende?: { id: string; navn: string | null; firma: string | null; tid: string; avtalt: boolean; antallForsok: number }[];
+}
+
+export interface Motetider {
+  tider: string[];
+  kilde: "kalender" | "standard";
 }
 
 export interface Tall {
@@ -80,6 +87,8 @@ export interface Kilde {
   status(kandidatId: string): Promise<string | null>;
   /** Gir en advarsel tilbake hvis utfallet ble lagret, men noe bør sjekkes. */
   utfall(inn: LagreUtfall): Promise<string | null | void>;
+  /** Ledige møtetider en dag (ÅÅÅÅ-MM-DD). */
+  motetider(dato: string, kandidatId: string): Promise<Motetider>;
   slipp(): Promise<void>;
   loggUt(): Promise<void>;
   avslutt(): void;
@@ -146,6 +155,7 @@ export const ekteKilde: Kilde = {
     return samtale?.status ?? null;
   },
   utfall: async (inn) => (await api<{ advarsel?: string | null }>("/api/app/utfall", { body: inn })).advarsel ?? null,
+  motetider: (dato, kandidatId) => api<Motetider>(`/api/app/motetider?dato=${dato}&kandidatId=${kandidatId}`),
   slipp: async () => void (await api("/api/app/ko/slipp", { method: "POST" })),
   async loggUt() {
     await api("/api/app/ko/slipp", { method: "POST" }).catch(() => {});

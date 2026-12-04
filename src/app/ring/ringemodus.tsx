@@ -4,7 +4,9 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IkkeInnlogget } from "@/lib/klient/api";
+import { startRingetone } from "@/lib/klient/ringetone";
 import type { Kandidat, Kilde, Ko, Linje, Meg, Tall, UtfallId } from "./kilde";
+import Motevelger from "./motevelger";
 
 // pause: ingen kandidat. henter: venter på neste. ringer: det ringer hos kandidaten.
 // samtale: kandidaten har svart. etter: linjen er lukket, utfallet mangler.
@@ -257,6 +259,12 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     }, 1000);
     return () => clearInterval(id);
   }, [kilde, kandidat, fase, slutt, oppdater, listeId]);
+
+  // Summetone mens det ringer, så det ikke er stille i headsettet.
+  useEffect(() => {
+    if (fase !== "ringer" || kilde.demo) return;
+    return startRingetone();
+  }, [fase, kilde.demo]);
 
   // Samtaletid
   useEffect(() => {
@@ -573,7 +581,10 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                       key={u.id}
                       type="button"
                       aria-pressed={valgt === u.id}
-                      onClick={() => setValgt(u.id)}
+                      onClick={() => {
+                        if (valgt !== u.id) setTid("");
+                        setValgt(u.id);
+                      }}
                       className={`flex items-center gap-2 rounded-xl border px-3 py-3 text-left text-sm font-semibold transition ${
                         valgt === u.id ? u.valgt : "border-slate-200 bg-slate-50 hover:border-slate-400"
                       }`}
@@ -586,10 +597,14 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                 </div>
               </fieldset>
 
-              {(valgt === "ring_tilbake" || valgt === "mote_booket") && (
+              {valgt === "mote_booket" && kandidat && (
+                <Motevelger kilde={kilde} kandidatId={kandidat.id} verdi={tid} onVelg={setTid} />
+              )}
+
+              {valgt === "ring_tilbake" && (
                 <div className="flex flex-col gap-2">
                   <label className="flex flex-col gap-1 text-sm font-medium">
-                    {valgt === "ring_tilbake" ? "Ring tilbake" : "Tidspunkt for møtet"}
+                    Ring tilbake
                     <input
                       className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-base"
                       type="datetime-local"
@@ -803,14 +818,16 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
           ) : (
             <p className="px-4 py-6 text-sm text-slate-500">{ko ? "Ingen flere klare i køen." : "Velg en ringeliste."}</p>
           )}
-          {ko && ko.tilbakeringinger.length > 0 && (
+          {ko && (ko.ventende ?? []).length > 0 && (
             <div className="border-t border-slate-200">
-              <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Tilbakeringinger</h3>
+              <h3 className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Kommer tilbake</h3>
               <ul className="pb-2">
-                {ko.tilbakeringinger.map((t) => (
-                  <li key={t.id} className="flex items-baseline justify-between gap-3 px-4 py-1.5 text-sm">
-                    <span className="truncate">{t.navn ?? t.firma ?? "Uten navn"}</span>
-                    <span className="shrink-0 text-xs tabular-nums text-slate-500">{datoTid.format(new Date(t.tid))}</span>
+                {(ko.ventende ?? []).map((t) => (
+                  <li key={t.id} className="px-4 py-1.5 text-sm">
+                    <p className="truncate font-medium">{t.navn ?? t.firma ?? "Uten navn"}</p>
+                    <p className="text-xs tabular-nums text-slate-500">
+                      {t.avtalt ? "Avtalt" : `Forsøk ${t.antallForsok + 1}`} · {datoTid.format(new Date(t.tid))}
+                    </p>
                   </li>
                 ))}
               </ul>

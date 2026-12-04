@@ -89,7 +89,7 @@ export const POST = rute(async (request) => {
       ok(
         await db()
           .from("kandidater")
-          .update({ status: "ko", antall_forsok: 0, siste_forsok: null, ring_tilbake_tid: null })
+          .update({ status: "ko", antall_forsok: 0, siste_forsok: null, neste_tidligst: null, ring_tilbake_tid: null })
           .eq("kunde_id", kunde.id)
           .in("ekstern_id", [...rader.keys()])
           .neq("status", "laast"),
@@ -112,6 +112,11 @@ export const POST = rute(async (request) => {
     // Kommer en ferdig kandidat tilbake fra CRM-en, skal den ringes igjen. Hviletiden mellom forsøk gjelder fortsatt.
     for (let i = 0; i < inn2.length; i += 200) {
       ok(await db().from("kandidater").update({ status: "ko", antall_forsok: 0, oppdatert: naa }).in("id", inn2.slice(i, i + 200)));
+    }
+    // CRM-en bestemmer når neste forsøk skal komme. Da gjelder bare hviletiden her.
+    const med = [...rader.keys()];
+    for (let i = 0; i < med.length; i += 200) {
+      ok(await db().from("kandidater").update({ neste_tidligst: null }).eq("ringeliste_id", ringeliste.id).in("ekstern_id", med.slice(i, i + 200)).not("neste_tidligst", "is", null));
     }
     tattUt = ut.length;
     lagtTilbake = inn2.length;
