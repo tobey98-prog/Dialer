@@ -5,6 +5,8 @@ export interface Ringetider {
   ringetid_fra: string; // "09:00" eller "09:00:00"
   ringetid_til: string;
   ringedager: number[]; // 1 = mandag, 7 = søndag
+  /** Av betyr at det kan ringes når som helst. Mangler feltet, gjelder ringetiden. */
+  ringetid_paa?: boolean;
 }
 
 export type RingetidSvar = { tillatt: true } | { tillatt: false; grunn: string };
@@ -36,6 +38,7 @@ export function lokalTid(naa: Date, tidssone: string): { dato: string; ukedag: n
 
 /** Sjekker om det er lov å ringe ut akkurat nå for denne kunden. */
 export function sjekkRingetid(regler: Ringetider, naa: Date = new Date()): RingetidSvar {
+  if (regler.ringetid_paa === false) return { tillatt: true };
   const { dato, ukedag, klokke } = lokalTid(naa, regler.tidssone);
   if (erHelligdag(dato)) return { tillatt: false, grunn: "Det er helligdag. Det ringes ikke ut i dag." };
   if (!regler.ringedager.includes(ukedag)) return { tillatt: false, grunn: "Det ringes ikke ut denne ukedagen." };

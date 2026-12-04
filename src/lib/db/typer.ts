@@ -13,6 +13,7 @@ export interface Kunde {
   ringetid_fra: string;
   ringetid_til: string;
   ringedager: number[];
+  ringetid_paa: boolean;
   opptak_standard: boolean;
   maks_forsok: number;
   hvile_minutter: number;

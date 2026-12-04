@@ -17,6 +17,7 @@ async function oppsett(kunde: Kunde) {
       ringetidFra: kunde.ringetid_fra.slice(0, 5),
       ringetidTil: kunde.ringetid_til.slice(0, 5),
       ringedager: kunde.ringedager,
+      ringetidPaa: kunde.ringetid_paa,
       opptakStandard: kunde.opptak_standard,
       maksForsok: kunde.maks_forsok,
       hvileMinutter: kunde.hvile_minutter,
@@ -70,6 +71,7 @@ export const PATCH = rute(async (request) => {
     endring.hvile_minutter = n;
   }
   if (typeof inn.spreForsok === "boolean") endring.spre_forsok = inn.spreForsok;
+  if (typeof inn.ringetidPaa === "boolean") endring.ringetid_paa = inn.ringetidPaa;
   if ("viderekobling" in inn) {
     const raa = tekst(inn.viderekobling);
     const nummer = raa ? normaliserTelefon(raa) : null;

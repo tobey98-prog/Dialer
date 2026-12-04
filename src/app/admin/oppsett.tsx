@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { api, IkkeInnlogget } from "@/lib/klient/api";
 
 interface Data {
-  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean; maksForsok: number; hvileMinutter: number; spreForsok: boolean; tiderUrl: string | null; viderekobling: string | null };
+  kunde: { navn: string; ringetidFra: string; ringetidTil: string; webhookUrl: string | null; harWebhookHemmelighet: boolean; opptakStandard: boolean; maksForsok: number; hvileMinutter: number; spreForsok: boolean; tiderUrl: string | null; viderekobling: string | null; ringetidPaa: boolean };
   numre: { id: string; nummer: string; etikett: string | null; standard: boolean; aktiv: boolean }[];
   ringelister: { id: string; navn: string; nummer_id: string | null }[];
   brukere: { id: string; navn: string; epost: string; rolle: string; aktiv: boolean }[];
@@ -183,6 +183,17 @@ export default function Oppsett() {
           <input className={felt} name="navn" required placeholder="Navn, for eksempel 404AI-CRM" aria-label="Navn på nøkkelen" />
           <button className={knapp}>Lag nøkkel</button>
         </form>
+      </section>
+
+      <section className={boks}>
+        <h2 className="text-lg font-semibold">Ringetid</h2>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4" checked={data.kunde.ringetidPaa} onChange={(e) => endre({ ringetidPaa: e.target.checked })} />
+          <span>
+            Stopp ringing utenfor {data.kunde.ringetidFra} til {data.kunde.ringetidTil} på hverdager, og på helligdager. La den stå på hvis dere
+            ringer forbrukere. Ringer dere bare bedrifter, kan den være av.
+          </span>
+        </label>
       </section>
 
       <section className={boks}>

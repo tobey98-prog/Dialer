@@ -37,3 +37,10 @@ describe("helligdager", () => {
     expect(helligdager(2027).has("2027-03-26")).toBe(true); // langfredag 2027
   });
 });
+
+it("uten ringetid kan det ringes når som helst", () => {
+  const sondagKveld = new Date("2026-12-06T21:30:00Z");
+  const regler = { tidssone: "Europe/Oslo", ringetid_fra: "08:00", ringetid_til: "16:00", ringedager: [1, 2, 3, 4, 5] };
+  expect(sjekkRingetid(regler, sondagKveld).tillatt).toBe(false);
+  expect(sjekkRingetid({ ...regler, ringetid_paa: false }, sondagKveld).tillatt).toBe(true);
+});
