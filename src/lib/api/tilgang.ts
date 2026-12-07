@@ -50,5 +50,9 @@ export async function krevBruker(request: Request, rolle?: "admin"): Promise<{ b
   const bruker = ok(await db().from("brukere").select("*").eq("id", data.user.id).maybeSingle()) as Bruker | null;
   if (!bruker?.aktiv) throw new ApiFeil(403, "ingen_tilgang", "Brukeren din har ikke tilgang til dialeren.");
   if (rolle && bruker.rolle !== rolle) throw new ApiFeil(403, "krever_admin", "Dette krever administratortilgang.");
+  // Noter at selgeren er pålogget, høyst en gang i halvminuttet.
+  if (!bruker.sist_sett || Date.parse(bruker.sist_sett) < Date.now() - 30_000) {
+    await db().from("brukere").update({ sist_sett: new Date().toISOString() }).eq("id", bruker.id);
+  }
   return { bruker, kunde: await hentKunde(bruker.kunde_id) };
 }

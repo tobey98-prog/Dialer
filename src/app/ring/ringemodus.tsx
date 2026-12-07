@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IkkeInnlogget } from "@/lib/klient/api";
 import { startRingetone } from "@/lib/klient/ringetone";
-import type { Innringing, Kandidat, Kilde, Ko, Linje, Meg, Tall, UtfallId } from "./kilde";
+import type { Innringing, Kandidat, Kilde, Ko, Linje, Logg, Meg, Tall, UtfallId } from "./kilde";
 import Motevelger from "./motevelger";
 
 // pause: ingen kandidat. henter: venter på neste. ringer: det ringer hos kandidaten.
@@ -22,6 +22,14 @@ const UTFALL: { id: UtfallId; navn: string; prikk: string; valgt: string }[] = [
   { id: "feil_nummer", navn: "Feil nummer", prikk: "bg-zinc-800", valgt: "border-zinc-900 bg-zinc-900 text-white" },
 ];
 const UTFALL_NAVN = Object.fromEntries(UTFALL.map((u) => [u.id, u])) as Record<UtfallId, (typeof UTFALL)[number]>;
+
+const TEAM: Record<Logg["team"][number]["status"], { navn: string; prikk: string }> = {
+  samtale: { navn: "I samtale", prikk: "bg-emerald-500" },
+  ringer: { navn: "Venter på svar", prikk: "bg-amber-400" },
+  etterarbeid: { navn: "Registrerer utfall", prikk: "bg-sky-500" },
+  ledig: { navn: "Ledig", prikk: "bg-emerald-300" },
+  borte: { navn: "Ikke pålogget", prikk: "bg-slate-300" },
+};
 
 const SLUTT: Record<string, string> = {
   opptatt: "Opptatt",
@@ -147,6 +155,8 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   });
 
   const [innringing, setInnringing] = useState<Innringing | null>(null);
+  const [logg, setLogg] = useState<Logg | null>(null);
+  const [bareMine, setBareMine] = useState(false);
   const faseNaa = useRef<Fase>("pause");
   useEffect(() => {
     faseNaa.current = fase;
@@ -165,9 +175,10 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
 
   const oppdater = useCallback(
     async (liste: string) => {
-      const [nyeTall, nyKo] = await Promise.all([kilde.tall(), liste ? kilde.ko(liste) : null]);
+      const [nyeTall, nyKo, nyLogg] = await Promise.all([kilde.tall(), liste ? kilde.ko(liste) : null, kilde.logg ? kilde.logg().catch(() => null) : null]);
       setTall(nyeTall);
       setKo(nyKo);
+      if (nyLogg) setLogg(nyLogg);
     },
     [kilde],
   );
@@ -211,13 +222,13 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     setFase("pause");
   }
 
-  const ringNeste = useCallback(async () => {
+  const ringOpp = useCallback(async (bestemt?: string) => {
     setFeil(null);
     setMelding(null);
     setFase("henter");
     setKandidat(null);
     try {
-      const svar = await kilde.neste(listeId);
+      const svar = bestemt && kilde.hent ? await kilde.hent(bestemt) : await kilde.neste(listeId);
       if (!svar.kandidat) {
         setMelding(svar.grunn);
         setFase("pause");
@@ -246,6 +257,14 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
       } else haandter(e);
     }
   }, [kilde, listeId, oppdater, haandter]);
+  const ringNeste = useCallback(() => ringOpp(), [ringOpp]);
+
+  // Køen, loggen og teamet endrer seg når kollegene ringer. Hold dem ferske.
+  useEffect(() => {
+    if (!listeId) return;
+    const id = setInterval(() => oppdater(listeId).catch(() => {}), 20_000);
+    return () => clearInterval(id);
+  }, [listeId, oppdater]);
 
   // Følger samtalen: har kandidaten svart, eller er den over?
   useEffect(() => {
@@ -768,8 +787,9 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
           </p>
         </div>
 
+        <div className="flex min-w-0 flex-col gap-4 lg:order-2">
         {/* Kundekort */}
-        <section aria-label="Kundekort" className="min-w-0 rounded-2xl border border-slate-200 bg-white lg:order-2">
+        <section aria-label="Kundekort" className="min-w-0 rounded-2xl border border-slate-200 bg-white">
           {kandidat ? (
             <>
               <div className="border-b border-slate-200 p-5">
@@ -854,8 +874,79 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
           )}
         </section>
 
+        {logg && (logg.tapte.length > 0 || logg.samtaler.length > 0) && (
+          <section aria-label="Logg i dag" className="rounded-2xl border border-slate-200 bg-white">
+            {logg.tapte.length > 0 && (
+              <div className="border-b border-amber-200 bg-amber-50 px-5 py-3 first:rounded-t-2xl">
+                <h2 className="text-sm font-semibold text-amber-900">Må ringes opp igjen</h2>
+                <ul className="mt-2 flex flex-col gap-2">
+                  {logg.tapte.map((t) => (
+                    <li key={t.id} className="flex items-center gap-3 text-sm">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{t.navn ?? t.firma ?? visNummer(t.telefon)}</span>
+                        <span className="block truncate text-xs text-amber-900/80">
+                          {[t.navn ? t.firma : null, `Ringte ${datoTid.format(new Date(t.tid))}`].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <button
+                        disabled={fase !== "pause" || !!innringing}
+                        onClick={() => ringOpp(t.id)}
+                        className="shrink-0 rounded-full bg-[#0d1b16] px-4 py-1.5 text-sm font-medium text-white disabled:opacity-40"
+                      >
+                        Ring opp
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex items-center justify-between px-5 pt-4">
+              <h2 className="text-sm font-semibold">Logg i dag</h2>
+              <div className="flex rounded-full bg-slate-100 p-0.5 text-xs font-medium">
+                {[false, true].map((mine) => (
+                  <button
+                    key={String(mine)}
+                    aria-pressed={bareMine === mine}
+                    onClick={() => setBareMine(mine)}
+                    className={`rounded-full px-3 py-1 ${bareMine === mine ? "bg-white shadow-sm" : "text-slate-500"}`}
+                  >
+                    {mine ? "Mine" : "Alle"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <ul className="px-5 pb-3 pt-2">
+              {logg.samtaler
+                .filter((r) => !bareMine || r.min)
+                .slice(0, 25)
+                .map((r) => {
+                  const u = r.utfall ? UTFALL_NAVN[r.utfall] : null;
+                  const tekst = u ? u.navn : r.status === "besvart" || r.status === "ringer" || r.status === "startet" ? "Pågår" : r.sekunder > 0 ? "Uten utfall" : (SLUTT[r.status] ?? "Uten utfall");
+                  return (
+                    <li key={r.id} className="flex items-center gap-3 border-t border-slate-100 py-2 text-sm first:border-t-0">
+                      <span className="w-11 shrink-0 tabular-nums text-slate-500">{new Date(r.tid).toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        <span className="font-medium">{r.firma ?? r.navn ?? "Ukjent"}</span>
+                        {r.firma && r.navn && <span className="text-slate-500"> · {r.navn}</span>}
+                        {r.innkommende && <span className="ml-2 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Ringte inn</span>}
+                      </span>
+                      <span className="hidden w-28 shrink-0 truncate text-slate-500 sm:block">{r.selger ?? ""}</span>
+                      <span className="flex w-28 shrink-0 items-center gap-1.5">
+                        <span className={`size-2 shrink-0 rounded-full ${u ? u.prikk : "bg-slate-300"}`} />
+                        <span className="truncate">{tekst}</span>
+                      </span>
+                      <span className="w-10 shrink-0 text-right tabular-nums text-slate-500">{r.sekunder > 0 ? klokke(r.sekunder) : ""}</span>
+                    </li>
+                  );
+                })}
+            </ul>
+          </section>
+        )}
+        </div>
+
+        <div className="flex flex-col gap-4 lg:order-1">
         {/* Kø */}
-        <aside aria-label="Kø" className="rounded-2xl border border-slate-200 bg-white lg:order-1">
+        <aside aria-label="Kø" className="rounded-2xl border border-slate-200 bg-white">
           <div className="flex items-baseline justify-between border-b border-slate-200 px-4 py-3">
             <h2 className="text-sm font-semibold">Kø</h2>
             <p className="text-xs text-slate-500">{ko ? `${ko.klare} klare, ${ko.venter} venter` : ""}</p>
@@ -905,6 +996,30 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             </div>
           )}
         </aside>
+
+        {logg && logg.team.length > 1 && (
+          <aside aria-label="Teamet nå" className="rounded-2xl border border-slate-200 bg-white">
+            <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-semibold">Teamet nå</h2>
+            <ul className="py-1">
+              {logg.team.map((t) => (
+                <li key={t.id} className="flex items-center gap-2.5 px-4 py-2 text-sm">
+                  <span className={`size-2.5 shrink-0 rounded-full ${TEAM[t.status].prikk}`} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{t.navn}</span>
+                    <span className="block truncate text-xs text-slate-500">
+                      {TEAM[t.status].navn}
+                      {t.hvem && t.status !== "ledig" && t.status !== "borte" ? ` · ${t.hvem}` : ""}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-xs tabular-nums text-slate-500" title="Samtaler i dag">
+                    {t.samtaler}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
+        </div>
       </main>
     </div>
   );

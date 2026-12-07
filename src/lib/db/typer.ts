@@ -31,6 +31,7 @@ export interface Bruker {
   navn: string;
   epost: string;
   rolle: "selger" | "admin";
+  sist_sett: string | null;
   aktiv: boolean;
 }
 

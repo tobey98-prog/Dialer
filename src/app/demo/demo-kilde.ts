@@ -138,6 +138,24 @@ export function lagDemoKilde(): Kilde {
       else k.ferdig = true;
       aktiv = null;
     },
+    async logg() {
+      const for_ = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+      return {
+        tapte: [{ id: "t1", navn: "Henrik Dummy", firma: "Dummy Elektro AS", telefon: "+4722000006", tid: for_(4) }],
+        samtaler: [
+          { id: "s1", tid: for_(6), innkommende: false, navn: "Silje Utkast", firma: "Utkast Reklame AS", selger: "Demo Selger", min: true, utfall: "mote_booket" as const, status: "avsluttet", sekunder: 312 },
+          { id: "s2", tid: for_(14), innkommende: false, navn: "Magnus Skisse", firma: "Skisse Arkitekter AS", selger: "Anna Eksempel", min: false, utfall: "ikke_svar" as const, status: "ikke_svar", sekunder: 0 },
+          { id: "s3", tid: for_(21), innkommende: true, navn: "Thea Modell", firma: "Modell Frisør AS", selger: "Demo Selger", min: true, utfall: "ring_tilbake" as const, status: "avsluttet", sekunder: 95 },
+          { id: "s4", tid: for_(33), innkommende: false, navn: "Jonas Fiktiv", firma: "Fiktiv Transport AS", selger: "Anna Eksempel", min: false, utfall: "nei_takk" as const, status: "avsluttet", sekunder: 48 },
+        ],
+        team: [
+          { id: "b1", navn: "Demo Selger", status: "ledig" as const, hvem: null, samtaler: 12 },
+          { id: "b2", navn: "Anna Eksempel", status: "samtale" as const, hvem: "Prøve Tannklinikk AS", samtaler: 17 },
+          { id: "b3", navn: "Ola Testesen", status: "ringer" as const, hvem: "Testesen Bygg AS", samtaler: 9 },
+          { id: "b4", navn: "Kari Prøve", status: "borte" as const, hvem: null, samtaler: 0 },
+        ],
+      };
+    },
     async motetider(dato) {
       // Halvtimer fra 09 til 15, med noen opptatt, så valget ser ekte ut.
       const tider: string[] = [];

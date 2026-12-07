@@ -45,6 +45,24 @@ export interface Ko {
   ventende?: { id: string; navn: string | null; firma: string | null; tid: string; avtalt: boolean; antallForsok: number }[];
 }
 
+/** Oversikten ved siden av køen: tapte anrop, dagens samtaler og hva teamet gjør nå. */
+export interface Logg {
+  tapte: { id: string; navn: string | null; firma: string | null; telefon: string; tid: string }[];
+  samtaler: {
+    id: string;
+    tid: string;
+    innkommende: boolean;
+    navn: string | null;
+    firma: string | null;
+    selger: string | null;
+    min: boolean;
+    utfall: UtfallId | null;
+    status: string;
+    sekunder: number;
+  }[];
+  team: { id: string; navn: string; status: "samtale" | "ringer" | "etterarbeid" | "ledig" | "borte"; hvem: string | null; samtaler: number }[];
+}
+
 export interface Motetider {
   tider: string[];
   kilde: "kalender" | "standard";
@@ -100,6 +118,9 @@ export interface Kilde {
   /** Ledige møtetider en dag (ÅÅÅÅ-MM-DD). */
   motetider(dato: string, kandidatId: string): Promise<Motetider>;
   slipp(): Promise<void>;
+  logg?(): Promise<Logg>;
+  /** Henter en bestemt kandidat, for eksempel en som har ringt tilbake. */
+  hent?(kandidatId: string): Promise<{ kandidat: Kandidat | null; grunn: string | null }>;
   /** Gjør nettleseren klar til å ta imot samtaler, og sier fra når noen ringer. */
   lyttInnkommende?(lytter: (innringing: Innringing) => void): Promise<void>;
   loggUt(): Promise<void>;
@@ -200,6 +221,8 @@ export const ekteKilde: Kilde = {
     return samtale?.status ?? null;
   },
   utfall: async (inn) => (await api<{ advarsel?: string | null }>("/api/app/utfall", { body: inn })).advarsel ?? null,
+  logg: () => api<Logg>("/api/app/logg"),
+  hent: (kandidatId) => api("/api/app/ko/ta", { body: { kandidatId } }),
   motetider: (dato, kandidatId) => api<Motetider>(`/api/app/motetider?dato=${dato}&kandidatId=${kandidatId}`),
   slipp: async () => void (await api("/api/app/ko/slipp", { method: "POST" })),
   async loggUt() {

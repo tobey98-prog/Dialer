@@ -38,6 +38,24 @@ export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: stri
   return { kandidat: { ...kandidatUt(rader[0]), historikk: await historikk(rader[0].id) }, grunn: null };
 }
 
+/** Henter en bestemt kandidat, for eksempel en som har ringt tilbake. Samme regler som i køen. */
+export async function hentBestemt(bruker: Bruker, kunde: Kunde, kandidatId: string) {
+  const ringetid = sjekkRingetid(kunde);
+  if (!ringetid.tillatt) return { kandidat: null, grunn: ringetid.grunn };
+  const kandidat = ok(await db().from("kandidater").select("*").eq("id", kandidatId).eq("kunde_id", kunde.id).maybeSingle()) as Kandidat | null;
+  if (!kandidat || kandidat.status === "sperret") return { kandidat: null, grunn: "Kandidaten kan ikke ringes." };
+  const hinder = await kanRinges(kandidat);
+  if (hinder) return { kandidat: null, grunn: hinder };
+  const ferskLaas = !!kandidat.laast_tid && Date.parse(kandidat.laast_tid) > Date.now() - 30 * 60_000;
+  if (kandidat.status === "laast" && kandidat.laast_av !== bruker.id && ferskLaas) {
+    return { kandidat: null, grunn: "En kollega ringer denne akkurat nå." };
+  }
+  await slipp(bruker);
+  const naa = new Date().toISOString();
+  ok(await db().from("kandidater").update({ status: "laast", laast_av: bruker.id, laast_tid: naa, oppdatert: naa }).eq("id", kandidat.id));
+  return { kandidat: { ...kandidatUt(kandidat), historikk: await historikk(kandidat.id) }, grunn: null };
+}
+
 /** Tidligere utfall på kandidaten, nyeste først, så selgeren vet hva som har skjedd før. */
 export async function historikk(kandidatId: string) {
   const rader = ok(
