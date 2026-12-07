@@ -9,6 +9,9 @@ import { sjekkRingetid } from "@/lib/regler/ringetid";
 import { telefoni, type Oppringing, type SamtaleHendelse } from "@/lib/telefoni";
 import { sendWebhook } from "@/lib/webhook";
 
+/** Feltet i kandidatens data som selgeren kan dele køen etter. */
+const GRUPPEFELT = "Bransje";
+
 const FERDIGE_STATUSER = ["opptatt", "ikke_svar", "feilet", "avsluttet"];
 
 /** Det selgeren får se om kandidaten. */
@@ -27,14 +30,14 @@ export function kandidatUt(k: Kandidat) {
 }
 
 /** Gir selgeren neste kandidat i køen og låser den til selgeren. */
-export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: string) {
+export async function hentNeste(bruker: Bruker, kunde: Kunde, ringelisteId: string, gruppe: string | null = null) {
   const ringetid = sjekkRingetid(kunde);
   if (!ringetid.tillatt) return { kandidat: null, grunn: ringetid.grunn };
 
   const rader = ok(
-    await db().rpc("hent_neste_kandidat", { p_kunde: kunde.id, p_bruker: bruker.id, p_ringeliste: ringelisteId }),
+    await db().rpc("hent_neste_kandidat", { p_kunde: kunde.id, p_bruker: bruker.id, p_ringeliste: ringelisteId, p_felt: GRUPPEFELT, p_gruppe: gruppe }),
   ) as Kandidat[];
-  if (!rader.length) return { kandidat: null, grunn: "Køen er tom akkurat nå." };
+  if (!rader.length) return { kandidat: null, grunn: gruppe === null ? "Køen er tom akkurat nå." : "Ingen flere å ringe i denne bransjen akkurat nå." };
   return { kandidat: { ...kandidatUt(rader[0]), historikk: await historikk(rader[0].id) }, grunn: null };
 }
 
@@ -82,8 +85,8 @@ export async function historikk(kandidatId: string) {
 }
 
 /** Oversikt over køen: hvor mange som kan ringes nå, og hvem som er de neste. */
-export async function koOversikt(kunde: Kunde, ringelisteId: string) {
-  return ok(await db().rpc("ko_oversikt", { p_kunde: kunde.id, p_ringeliste: ringelisteId }));
+export async function koOversikt(kunde: Kunde, ringelisteId: string, gruppe: string | null = null) {
+  return ok(await db().rpc("ko_oversikt", { p_kunde: kunde.id, p_ringeliste: ringelisteId, p_felt: GRUPPEFELT, p_gruppe: gruppe }));
 }
 
 /**

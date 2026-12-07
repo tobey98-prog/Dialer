@@ -70,6 +70,11 @@ export function lagDemoKilde(): Kilde {
     }),
     tall: async () => ({ ...tall }),
     ko: async (): Promise<Ko> => ({
+      grupper: [
+        { navn: "handel", klare: 6 },
+        { navn: "handverk", klare: 3 },
+        { navn: "", klare: 1 },
+      ],
       klare: klare().length,
       venter: liste.filter((k) => k.ringTilbake).length,
       kommende: klare()

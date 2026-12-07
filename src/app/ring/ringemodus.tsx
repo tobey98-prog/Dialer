@@ -41,6 +41,8 @@ const SLUTT: Record<string, string> = {
 const TASTER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 const NEDTELLING = 3;
 const LISTE_NOKKEL = "dialer-liste";
+const GRUPPE_NOKKEL = "dialer-gruppe";
+const stor = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const klokke = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -157,6 +159,9 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const [innringing, setInnringing] = useState<Innringing | null>(null);
   const [logg, setLogg] = useState<Logg | null>(null);
   const [bareMine, setBareMine] = useState(false);
+  // Bransjen selgeren jobber i. null betyr hele køen. Ref-en leses av oppdatering og ringing.
+  const [gruppe, setGruppe] = useState<string | null>(null);
+  const gruppeRef = useRef<string | null>(null);
   const faseNaa = useRef<Fase>("pause");
   useEffect(() => {
     faseNaa.current = fase;
@@ -175,7 +180,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
 
   const oppdater = useCallback(
     async (liste: string) => {
-      const [nyeTall, nyKo, nyLogg] = await Promise.all([kilde.tall(), liste ? kilde.ko(liste) : null, kilde.logg ? kilde.logg().catch(() => null) : null]);
+      const [nyeTall, nyKo, nyLogg] = await Promise.all([kilde.tall(), liste ? kilde.ko(liste, gruppeRef.current) : null, kilde.logg ? kilde.logg().catch(() => null) : null]);
       setTall(nyeTall);
       setKo(nyKo);
       if (nyLogg) setLogg(nyLogg);
@@ -192,6 +197,8 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
         let husket: string | null = null;
         try {
           husket = localStorage.getItem(LISTE_NOKKEL);
+          gruppeRef.current = localStorage.getItem(GRUPPE_NOKKEL);
+          setGruppe(gruppeRef.current);
         } catch {}
         const liste = svar.ringelister.find((l) => l.id === husket)?.id ?? svar.ringelister[0]?.id ?? "";
         setMeg(svar);
@@ -228,7 +235,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
     setFase("henter");
     setKandidat(null);
     try {
-      const svar = bestemt && kilde.hent ? await kilde.hent(bestemt) : await kilde.neste(listeId);
+      const svar = bestemt && kilde.hent ? await kilde.hent(bestemt) : await kilde.neste(listeId, gruppeRef.current);
       if (!svar.kandidat) {
         setMelding(svar.grunn);
         setFase("pause");
@@ -492,6 +499,11 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             disabled={iGang}
             onChange={(e) => {
               setListeId(e.target.value);
+              gruppeRef.current = null;
+              setGruppe(null);
+              try {
+                localStorage.removeItem(GRUPPE_NOKKEL);
+              } catch {}
               try {
                 localStorage.setItem(LISTE_NOKKEL, e.target.value);
               } catch {}
@@ -951,6 +963,34 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
             <h2 className="text-sm font-semibold">Kø</h2>
             <p className="text-xs text-slate-500">{ko ? `${ko.klare} klare, ${ko.venter} venter` : ""}</p>
           </div>
+          {ko?.grupper && ko.grupper.length > 1 && (
+            <label className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 text-sm">
+              <span className="text-slate-500">Bransje</span>
+              <select
+                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm font-medium disabled:bg-slate-100 disabled:text-slate-500"
+                value={gruppe ?? "*"}
+                disabled={iGang}
+                onChange={(e) => {
+                  const ny = e.target.value === "*" ? null : e.target.value;
+                  gruppeRef.current = ny;
+                  setGruppe(ny);
+                  try {
+                    if (ny === null) localStorage.removeItem(GRUPPE_NOKKEL);
+                    else localStorage.setItem(GRUPPE_NOKKEL, ny);
+                  } catch {}
+                  oppdater(listeId).catch(haandter);
+                }}
+              >
+                <option value="*">Alle ({ko.grupper.reduce((s, g) => s + g.klare, 0)})</option>
+                {ko.grupper.map((g) => (
+                  <option key={g.navn} value={g.navn}>
+                    {g.navn ? stor(g.navn) : "Uten bransje"} ({g.klare})
+                  </option>
+                ))}
+                {gruppe !== null && !ko.grupper.some((g) => g.navn === gruppe) && <option value={gruppe}>{gruppe ? stor(gruppe) : "Uten bransje"} (0)</option>}
+              </select>
+            </label>
+          )}
           {kandidat && (
             <div className="flex items-center gap-3 border-b border-slate-200 bg-emerald-50 px-4 py-2.5">
               <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[11px] font-semibold uppercase text-white">Nå</span>

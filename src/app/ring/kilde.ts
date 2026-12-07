@@ -37,6 +37,8 @@ export interface Kandidat {
 }
 
 export interface Ko {
+  /** Gruppene køen kan deles i, for eksempel bransjer. Tomt navn betyr uten gruppe. */
+  grupper?: { navn: string; klare: number }[];
   klare: number;
   venter: number;
   kommende: { id: string; navn: string | null; firma: string | null; telefon: string; antallForsok: number; ringTilbake: boolean }[];
@@ -108,8 +110,8 @@ export interface Kilde {
   demo: boolean;
   meg(): Promise<Meg>;
   tall(): Promise<Tall>;
-  ko(ringelisteId: string): Promise<Ko>;
-  neste(ringelisteId: string): Promise<{ kandidat: Kandidat | null; grunn: string | null }>;
+  ko(ringelisteId: string, gruppe?: string | null): Promise<Ko>;
+  neste(ringelisteId: string, gruppe?: string | null): Promise<{ kandidat: Kandidat | null; grunn: string | null }>;
   ring(kandidatId: string): Promise<Linje>;
   /** Status på samtalen med kandidaten: ringer, besvart, ikke_svar, opptatt, feilet eller avsluttet. */
   status(kandidatId: string): Promise<string | null>;
@@ -177,8 +179,8 @@ export const ekteKilde: Kilde = {
     const sum = (felt: keyof Tall) => rader.reduce((s, r) => s + r[felt], 0);
     return { samtaler: sum("samtaler"), svar: sum("svar"), moter: sum("moter"), ringetidSekunder: sum("ringetidSekunder") };
   },
-  ko: (id) => api<Ko>(`/api/app/ko?ringelisteId=${id}`),
-  neste: (id) => api("/api/app/ko/neste", { body: { ringelisteId: id } }),
+  ko: (id, gruppe) => api<Ko>(`/api/app/ko?ringelisteId=${id}${gruppe == null ? "" : `&gruppe=${encodeURIComponent(gruppe)}`}`),
+  neste: (id, gruppe) => api("/api/app/ko/neste", { body: { ringelisteId: id, gruppe: gruppe ?? null } }),
   async ring(kandidatId) {
     const telefon = await kobleTil();
     // Gi opp hvis telefonitjenesten ikke svarer, så selgeren ikke blir stående fast.
