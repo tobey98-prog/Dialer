@@ -41,7 +41,7 @@ export interface Ko {
   grupper?: { navn: string; klare: number }[];
   klare: number;
   venter: number;
-  kommende: { id: string; navn: string | null; firma: string | null; telefon: string; antallForsok: number; ringTilbake: boolean }[];
+  kommende: { id: string; navn: string | null; firma: string | null; telefon: string; antallForsok: number; ringTilbake: boolean; data?: Record<string, unknown> }[];
   tilbakeringinger: { id: string; navn: string | null; firma: string | null; tid: string }[];
   /** Kandidater som kommer tilbake senere: avtalt tilbakeringing eller hvile etter et forsøk uten svar. */
   ventende?: { id: string; navn: string | null; firma: string | null; tid: string; avtalt: boolean; antallForsok: number }[];

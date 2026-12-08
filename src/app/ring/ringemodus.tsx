@@ -41,6 +41,37 @@ const SLUTT: Record<string, string> = {
 const TASTER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 const NEDTELLING = 3;
 const LISTE_NOKKEL = "dialer-liste";
+const feltFra = (data: Record<string, unknown> | undefined) =>
+  Object.entries(data ?? {}).filter(([, v]) => typeof v === "string" || typeof v === "number") as [string, string | number][];
+
+/** Ekstra opplysninger fra CRM-et. Nettadresser blir lenker, og {selger} byttes med selgerens kode. */
+function Ekstrafelt({ felt, selgerKode }: { felt: [string, unknown][]; selgerKode: string }) {
+  if (!felt.length) return null;
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-b border-slate-200 p-5 sm:grid-cols-3">
+      {felt.map(([navn, verdi]) => (
+        <div key={navn} className="min-w-0">
+          <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
+          <dd className="mt-0.5 break-words font-medium">
+            {erLenke(verdi) ? (
+              <a
+                href={String(verdi).replaceAll("{selger}", encodeURIComponent(selgerKode))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#0b6b4f] underline decoration-[#0b6b4f]/40 underline-offset-2 hover:decoration-[#0b6b4f]"
+              >
+                {lenketekst(String(verdi))}
+              </a>
+            ) : (
+              String(verdi)
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const erLenke = (v: unknown) => typeof v === "string" && /^https:\/\/[^\s]+$/.test(v);
 /** Viser bare domenet for en lenke, eller "Åpne" når adressen er lang og har parametere. */
 const lenketekst = (v: string) => {
@@ -828,29 +859,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                 </div>
               </div>
 
-              {ekstra.length > 0 && (
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-b border-slate-200 p-5 sm:grid-cols-3">
-                  {ekstra.map(([navn, verdi]) => (
-                    <div key={navn} className="min-w-0">
-                      <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
-                      <dd className="mt-0.5 break-words font-medium">
-                        {erLenke(verdi) ? (
-                          <a
-                            href={String(verdi).replaceAll("{selger}", encodeURIComponent(selgerKode))}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-[#0b6b4f] underline decoration-[#0b6b4f]/40 underline-offset-2 hover:decoration-[#0b6b4f]"
-                          >
-                            {lenketekst(String(verdi))}
-                          </a>
-                        ) : (
-                          String(verdi)
-                        )}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+              <Ekstrafelt felt={ekstra} selgerKode={selgerKode} />
 
               <div className="p-5">
                 <h2 className="text-sm font-semibold">Historikk</h2>
@@ -891,6 +900,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                   </span>
                 </div>
               </div>
+              <Ekstrafelt felt={feltFra(nesteIKo.data)} selgerKode={selgerKode} />
               <p className="p-5 text-sm text-slate-500">
                 Trykk på den grønne knappen for å starte. Dialeren ringer neste kandidat hver gang du lagrer et utfall. Bruk headset.
               </p>
