@@ -10,7 +10,7 @@ import { supabase } from "@/lib/klient/supabase";
 export type UtfallId = "snakket_med" | "mote_booket" | "ring_tilbake" | "ikke_svar" | "nei_takk" | "feil_nummer";
 
 export interface Meg {
-  bruker: { id: string; navn: string; rolle: "selger" | "admin" };
+  bruker: { id: string; navn: string; epost?: string; rolle: "selger" | "admin" };
   kunde: { navn: string };
   ringetid: { tillatt: boolean; grunn: string | null };
   ringelister: { id: string; navn: string; iKo: number }[];

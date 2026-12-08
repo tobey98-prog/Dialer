@@ -43,6 +43,7 @@ Feil kommer alltid på samme form:
 - `eksternId` på kandidaten er id-en i CRM-en. Finnes kandidaten fra før, blir den oppdatert og beholder statusen sin i køen.
 - `tilbakestill: true` legger kandidatene i køen på nytt og nullstiller antall forsøk.
 - `telefon` gjøres om til E.164. Numre uten landkode regnes som norske.
+- `data` vises på kundekortet. En verdi som er en `https://`-adresse vises som en lenke selgeren kan åpne i ny fane. Står `{selger}` i adressen, byttes det med det som står foran `@` i e-posten til selgeren som er logget inn, slik at CRM-en kan vite hvem som åpnet lenken.
 - `organisasjonsform` `ENK` og `PRIVAT` blir aldri ringt før `reservasjonSjekket` er satt. Send `true` (sjekket nå) eller et tidspunkt.
 - `reservert: true` betyr at kandidaten står i Reservasjonsregisteret. Den blir aldri ringt.
 - `data` vises for selgeren på kandidatkortet.

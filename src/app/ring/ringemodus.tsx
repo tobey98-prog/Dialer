@@ -41,6 +41,16 @@ const SLUTT: Record<string, string> = {
 const TASTER = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 const NEDTELLING = 3;
 const LISTE_NOKKEL = "dialer-liste";
+const erLenke = (v: unknown) => typeof v === "string" && /^https:\/\/[^\s]+$/.test(v);
+/** Viser bare domenet for en lenke, eller "Åpne" når adressen er lang og har parametere. */
+const lenketekst = (v: string) => {
+  try {
+    const u = new URL(v);
+    return u.search || u.pathname.length > 1 ? "Åpne" : u.hostname.replace(/^www\./, "");
+  } catch {
+    return "Åpne";
+  }
+};
 const GRUPPE_NOKKEL = "dialer-gruppe";
 const stor = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -451,6 +461,8 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const svarprosent = tall.samtaler ? Math.round((tall.svar / tall.samtaler) * 100) : 0;
   const ekstra = kandidat ? Object.entries(kandidat.data).filter(([, v]) => typeof v === "string" || typeof v === "number") : [];
   const nesteIKo = ko?.kommende[0] ?? null;
+  // {selger} i en lenke fra CRM-et byttes med det som står foran @ i selgerens e-post.
+  const selgerKode = (meg?.bruker.epost ?? "").split("@")[0] ?? "";
 
   const status = {
     pause: { tekst: "Pause", farge: "bg-slate-500" },
@@ -821,7 +833,20 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                   {ekstra.map(([navn, verdi]) => (
                     <div key={navn} className="min-w-0">
                       <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{navn}</dt>
-                      <dd className="mt-0.5 break-words font-medium">{String(verdi)}</dd>
+                      <dd className="mt-0.5 break-words font-medium">
+                        {erLenke(verdi) ? (
+                          <a
+                            href={String(verdi).replaceAll("{selger}", encodeURIComponent(selgerKode))}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-[#0b6b4f] underline decoration-[#0b6b4f]/40 underline-offset-2 hover:decoration-[#0b6b4f]"
+                          >
+                            {lenketekst(String(verdi))}
+                          </a>
+                        ) : (
+                          String(verdi)
+                        )}
+                      </dd>
                     </div>
                   ))}
                 </dl>
