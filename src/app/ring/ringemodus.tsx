@@ -83,6 +83,7 @@ const lenketekst = (v: string) => {
   }
 };
 const GRUPPE_NOKKEL = "dialer-gruppe";
+const EN_OG_EN_NOKKEL = "dialer-en-og-en";
 const stor = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const klokke = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -162,6 +163,8 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
   const [dempet, setDempet] = useState(false);
   const [visTaster, setVisTaster] = useState(false);
   const [pauseEtter, setPauseEtter] = useState(false);
+  // En og en: stopper etter hver samtale, så selgeren kan se på neste bedrift før den ringes.
+  const [enOgEn, setEnOgEn] = useState(false);
   const [valgt, setValgt] = useState<UtfallId | null>(null);
   const [notat, setNotat] = useState("");
   const [tid, setTid] = useState("");
@@ -239,6 +242,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
         try {
           husket = localStorage.getItem(LISTE_NOKKEL);
           gruppeRef.current = localStorage.getItem(GRUPPE_NOKKEL);
+          setEnOgEn(localStorage.getItem(EN_OG_EN_NOKKEL) === "1");
           setGruppe(gruppeRef.current);
         } catch {}
         const liste = svar.ringelister.find((l) => l.id === husket)?.id ?? svar.ringelister[0]?.id ?? "";
@@ -457,7 +461,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
       linje.current = null;
       aapen?.leggPaa();
       oppdater(listeId).catch(() => {});
-      if (pauseEtter) {
+      if (pauseEtter || enOgEn) {
         setPauseEtter(false);
         tilPause();
       } else {
@@ -827,15 +831,36 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
                 className="flex items-center justify-center gap-2 rounded-xl bg-[#0d1b16] px-4 py-3.5 font-semibold text-white transition hover:bg-[#16302a] disabled:bg-slate-300 disabled:text-slate-500"
                 disabled={!valgt || lagrer || fase === "henter"}
               >
-                {lagrer ? "Lagrer" : pauseEtter ? "Lagre og ta pause" : "Lagre og ring neste"}
+                {lagrer ? "Lagrer" : enOgEn ? "Lagre og vis neste" : pauseEtter ? "Lagre og ta pause" : "Lagre og ring neste"}
                 <kbd className="rounded border border-white/30 px-1.5 text-xs font-medium opacity-70">Enter</kbd>
               </button>
-              <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input type="checkbox" className="size-4" checked={pauseEtter} onChange={(e) => setPauseEtter(e.target.checked)} />
-                Ta pause etter denne
-              </label>
+              {!enOgEn && (
+                <label className="flex items-center gap-2 text-sm text-slate-600">
+                  <input type="checkbox" className="size-4" checked={pauseEtter} onChange={(e) => setPauseEtter(e.target.checked)} />
+                  Ta pause etter denne
+                </label>
+              )}
             </form>
           )}
+
+          <label className="flex items-start gap-2 px-1 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4"
+              checked={enOgEn}
+              onChange={(e) => {
+                setEnOgEn(e.target.checked);
+                try {
+                  if (e.target.checked) localStorage.setItem(EN_OG_EN_NOKKEL, "1");
+                  else localStorage.removeItem(EN_OG_EN_NOKKEL);
+                } catch {}
+              }}
+            />
+            <span>
+              Ring en og en
+              <span className="block text-xs text-slate-500">Stopper etter hver samtale og viser neste bedrift før du ringer.</span>
+            </span>
+          </label>
 
           <p className="hidden px-1 text-xs text-slate-500 lg:block">
             Hurtigtaster: 1 til 6 velger utfall, Enter lagrer, M demper, L legger på.
