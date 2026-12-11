@@ -213,6 +213,10 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
 
   const linje = useRef<Linje | null>(null);
   const skjema = useRef<HTMLFormElement>(null);
+  // Når samtalen er over, skal utfallene være det selgeren ser. På mobil ligger de ellers under skjermkanten.
+  useEffect(() => {
+    if (fase === "etter") skjema.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [fase]);
 
   const haandter = useCallback(
     (e: unknown) => {
@@ -721,7 +725,12 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
           </section>
 
           {kandidat && (
-            <form ref={skjema} onSubmit={lagreUtfall} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+            <form ref={skjema} onSubmit={lagreUtfall} className="flex scroll-mt-3 flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+              {fase === "etter" && !valgt && (
+                <p role="status" className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm font-medium text-amber-900">
+                  Samtalen er over. Velg utfall og lagre, så går køen videre.
+                </p>
+              )}
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold">Utfall</legend>
                 <div className="grid grid-cols-2 gap-2">
@@ -828,7 +837,7 @@ export default function Ringemodus({ kilde }: { kilde: Kilde }) {
               </label>
 
               <button
-                className="flex items-center justify-center gap-2 rounded-xl bg-[#0d1b16] px-4 py-3.5 font-semibold text-white transition hover:bg-[#16302a] disabled:bg-slate-300 disabled:text-slate-500"
+                className="z-10 flex items-center justify-center gap-2 rounded-xl bg-[#0d1b16] px-4 py-3.5 font-semibold text-white transition hover:bg-[#16302a] disabled:bg-slate-300 disabled:text-slate-500 max-lg:sticky max-lg:bottom-3 max-lg:shadow-lg"
                 disabled={!valgt || lagrer || fase === "henter"}
               >
                 {lagrer ? "Lagrer" : enOgEn ? "Lagre og vis neste" : pauseEtter ? "Lagre og ta pause" : "Lagre og ring neste"}
